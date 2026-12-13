@@ -21,7 +21,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
         if !args.isEmpty { open(args.map { URL(fileURLWithPath: $0) }) }
         if CommandLine.arguments.contains("--record") { newRecording(start: true) }
-        LibraryWindowController.reopenIfWasOpen()                                 // Window › Library, if it was open at quit
         MainActor.assumeIsolated { Updater.shared.scheduleFirstCheck() }          // a timer only: nothing of Sparkle loads until it fires
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { MainActor.assumeIsolated { DefaultApps.takeOverFromFlick() } }   // a Flick install's file types, once
         // nothing to open: a blank player to drop a video on (Finder's open event arrives inside this wait), and the
@@ -215,7 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     var onClose: (() -> Void)?
-    /// Asked when the last video of the window ends; true: handled (Window › Library plays its next file).
+    /// Asked when the last video of the window ends; true: handled (the Library, on Play All, plays its next file).
     var onLastFinished: (() -> Bool)?
     /// The player for the current video; a new one per video, so nothing carries over by accident.
     private(set) var view: PlayerView
@@ -268,7 +267,11 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         list.isHidden = items.count < 2
         install(view)
         if let url { view.startPaused = !OpenPrefs.autoplay; view.load(url) } else { showPrompt() }
+        Library.playerOpened()                         // the Library, if it was left open, docks in the newest player
     }
+
+    /// The Library's panel, slid out of one of this window's edges (nil: slid away). `Library` owns the panel.
+    func dockLibrary(_ v: NSView?, at edge: Library.Place) { host.dock(v, at: edge); if v != nil { view.reveal() } }
 
     private func showPrompt() {
         let p = OpenPrompt()
@@ -310,12 +313,16 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         v.onTogglePiP = { [weak self] in self?.togglePiP() }
         v.gesturesLocked = pipLocked
         v.onChrome = { [weak self] on, d in
-            guard let list = self?.list, list.alphaValue != (on ? 1 : 0) else { return }
-            NSAnimationContext.runAnimationGroup { $0.duration = Motion.d(d); list.animator().alphaValue = on ? 1 : 0 }
+            guard let self else { return }
+            for p in [self.list, self.host.library].compactMap({ $0 }) where p.alphaValue != (on ? 1 : 0) {
+                NSAnimationContext.runAnimationGroup { $0.duration = Motion.d(d); p.animator().alphaValue = on ? 1 : 0 }
+            }
         }
         v.pointerOverOverlay = { [weak self] in
-            guard let list = self?.list, !list.isHidden, list.alphaValue > 0, let w = list.window else { return false }
-            return list.frame.contains(list.superview!.convert(w.mouseLocationOutsideOfEventStream, from: nil))
+            guard let self, let w = self.window else { return false }
+            if Library.shared.ownsKeys(in: w) { return true }           // typing in the Library's search: it stays up
+            let at = self.host.convert(w.mouseLocationOutsideOfEventStream, from: nil)
+            return [self.list, self.host.library].compactMap({ $0 }).contains { !$0.isHidden && $0.alphaValue > 0 && $0.frame.contains(at) }
         }
         window?.title = url?.shownName ?? "FFWD"
         if let w = window, Tour.current?.window !== w { w.makeFirstResponder(v) }   // a tour over this window keeps the keys
@@ -440,6 +447,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             host.needsLayout = true
             updateMenuKeys()
             view.note(L("Picture in Picture Off"))
+            Library.shared.pipChanged()
             return
         }
         guard !w.styleMask.contains(.fullScreen) else { view.note(L("Leave full screen to use Picture in Picture")); return }
@@ -463,6 +471,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         host.needsLayout = true
         updateMenuKeys()
         view.note(L("Picture in Picture"))
+        Library.shared.pipChanged()
     }
     func togglePiPLock() {
         guard inPiP else { return }
@@ -660,6 +669,45 @@ final class OpenBox: NSView {
 final class PlayerHost: NSView {
     weak var list: PlaylistPanel?
     var onDrop: (([URL]) -> Void)?
+    /// The Library's panel while it is slid out of one of this window's edges (`Library.swift` owns it).
+    private(set) weak var library: NSView?
+    private var libraryEdge = Library.Place.left
+    private var listShown: Bool { list?.isHidden == false }
+
+    /// Where the Library sits: clear of the title bar and the control bar like the playlist, beside it on the left.
+    private func libraryFrame(_ edge: Library.Place) -> NSRect {
+        let top: CGFloat = 40, bottom: CGFloat = 76, h = max(120, bounds.height - top - bottom)
+        if edge == .bottom { let bh = min(260, max(120, h * 0.6)); return NSRect(x: 12, y: bottom, width: bounds.width - 24, height: bh) }
+        let beside = edge == .left && listShown ? min(PlaylistPanel.width, bounds.width * 0.4) + 8 : 0
+        let w = min(340, max(200, bounds.width * 0.45 - beside))
+        return NSRect(x: edge == .left ? 12 + beside : bounds.width - 12 - w, y: bottom, width: w, height: h)
+    }
+    /// The same place, just outside the window's edge: where the panel slides in from and out to.
+    private func libraryAway(_ edge: Library.Place) -> NSRect {
+        var r = libraryFrame(edge)
+        switch edge { case .bottom: r.origin.y = -r.height; case .right: r.origin.x = bounds.width; default: r.origin.x = -r.width }
+        return r
+    }
+    func dock(_ v: NSView?, at edge: Library.Place) {
+        guard let v else {
+            guard let old = library else { return }
+            library = nil
+            NSAnimationContext.runAnimationGroup({ $0.duration = Motion.d(0.22); $0.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                old.animator().frame = libraryAway(libraryEdge) }, completionHandler: { [weak self, weak old] in
+                if let old, old.superview === self, self?.library !== old { old.removeFromSuperview() } })
+            return
+        }
+        let moving = library === v && libraryEdge != edge, fresh = v.superview !== self
+        library = v; libraryEdge = edge
+        if fresh || moving {
+            v.autoresizingMask = []
+            if fresh { v.removeFromSuperview(); addSubview(v, positioned: .above, relativeTo: nil) }
+            v.alphaValue = 1
+            v.frame = libraryAway(edge)
+            NSAnimationContext.runAnimationGroup { $0.duration = Motion.d(0.28); $0.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                v.animator().frame = libraryFrame(edge) }
+        } else { needsLayout = true }
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -670,6 +718,7 @@ final class PlayerHost: NSView {
     override func layout() {
         super.layout()
         // top left, clear of the title bar above and the control bar below (file info goes top right)
+        if let library { library.frame = libraryFrame(libraryEdge) }
         guard let list else { return }
         let w = min(PlaylistPanel.width, bounds.width * 0.4)
         let h = max(60, list.fittingHeight(bounds.height - 76 - 40))

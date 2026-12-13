@@ -3,15 +3,18 @@ import AVFoundation
 import CFFmpeg
 import UniformTypeIdentifiers
 
-/// Window › Library: a saved list of files that outlives the player windows (a window's own playlist goes when it closes).
-/// Kept in `Application Support/FFWD/Library.json`; files only for now (web addresses may come later). Double-click plays
-/// the file, or with Play All the list as shown from that row on; a file with a remembered place asks where to start first.
-/// A file goes into the player window in front (or the one in Picture in Picture) as that window's only video, never as a
-/// playlist: with Play All the Library itself hands the window the next file when one ends (`onLastFinished`).
-/// The rest of FFWD barely knows the Library exists: files open through `PlayerWindowController.show` / `AppDelegate.open`
-/// and start through `PlayerView.handoffStart`, as the browser extension does.
-final class LibraryWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate, NSSearchFieldDelegate {
-    static let shared = LibraryWindowController()
+/// The Library: a saved list of files that outlives the player windows (a window's own playlist goes when it closes).
+/// Kept in `Application Support/FFWD/Library.json`; files only (web addresses may come later). First written by jamienk
+/// (pull request 5) as a separate Finder-style window; since 2026-12-13 it is a dark panel like the playlist that slides
+/// out of the player's left, right or bottom edge (`Place`, the user's choice) or sits in a small window of its own.
+/// One panel for the whole app: docked, it lives in the front player window and follows the user to another.
+/// Double-click or Return plays the file in that window as its only video; with Play All the Library hands the window
+/// the next file as listed when one ends (`PlayerWindowController.onLastFinished`). A file with a remembered place
+/// asks where to start, unless the user chose a fixed answer (`Start`).
+/// While the caret is in the search field, the player's keys without ⌘ are off (`typing`), so typing
+/// and the arrow keys stay in the list; a click on the video gives them back.
+final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate, NSSearchFieldDelegate, NSWindowDelegate, NSMenuItemValidation {
+    static let shared = Library()
 
     struct Item: Codable {
         var path: String
@@ -21,21 +24,45 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate, NSTab
         var url: URL { URL(fileURLWithPath: path) }
     }
 
-    private static let onTopKey = "libraryOnTop", playAllKey = "libraryPlayAll", startKey = "libraryStart", openKey = "libraryOpen"
-
+    /// Where the panel shows. The three edges are inside the front player window.
+    enum Place: Int, CaseIterable {
+        case left, right, bottom, window
+        var title: String { [L("Show on the Left"), L("Show on the Right"), L("Show at the Bottom"), L("Show in a Separate Window")][rawValue] }
+        /// Each kind of place remembers its own columns: a side has room for two, the bottom and the window for more.
+        var columnsName: String { self == .window ? "FFWDLibraryColumnsWindow" : self == .bottom ? "FFWDLibraryColumnsBottom" : "FFWDLibraryColumnsSide" }
+        var wide: Bool { self == .bottom || self == .window }
+    }
     /// Where a file with a remembered place starts when played from the Library.
     enum Start: Int, CaseIterable {
         case ask, beginning, resume
-        var symbol: String { ["questionmark.circle", "backward.end", "clock.arrow.circlepath"][rawValue] }
-        var tip: String { [L("Start: ask each time"), L("Start: always from the beginning"), L("Start: always from the last position")][rawValue] }
+        var title: String { [L("Ask Where to Start"), L("Always Start from the Beginning"), L("Always Start at the Last Position")][rawValue] }
     }
+
+    private static let onTopKey = "libraryOnTop", playAllKey = "libraryPlayAll", startKey = "libraryStart", openKey = "libraryOpen"
+    private static let placeKey = "libraryPlace", dockKey = "libraryDock"
+    private static var ud: UserDefaults { .standard }
+
+    private(set) var place: Place {
+        get { Place(rawValue: Self.ud.integer(forKey: Self.placeKey)) ?? .left }
+        set { Self.ud.set(newValue.rawValue, forKey: Self.placeKey); if newValue != .window { Self.ud.set(newValue.rawValue, forKey: Self.dockKey) } }
+    }
+    /// The edge it was docked at last (where the "back into the player" button sends it).
+    private var lastDock: Place { Place(rawValue: Self.ud.integer(forKey: Self.dockKey)) ?? .left }
     private var start: Start {
-        get { Start(rawValue: UserDefaults.standard.integer(forKey: Self.startKey)) ?? .ask }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: Self.startKey); syncButtons() }
+        get { Start(rawValue: Self.ud.integer(forKey: Self.startKey)) ?? .ask }
+        set { Self.ud.set(newValue.rawValue, forKey: Self.startKey) }
     }
     private var playsAll: Bool {
-        get { UserDefaults.standard.bool(forKey: Self.playAllKey) }
-        set { UserDefaults.standard.set(newValue, forKey: Self.playAllKey); syncButtons() }
+        get { Self.ud.bool(forKey: Self.playAllKey) }
+        set { Self.ud.set(newValue, forKey: Self.playAllKey) }
+    }
+    private var onTop: Bool {
+        get { Self.ud.bool(forKey: Self.onTopKey) }
+        set { Self.ud.set(newValue, forKey: Self.onTopKey); applyOnTop() }
+    }
+    private(set) var isOpen: Bool {
+        get { Self.ud.bool(forKey: Self.openKey) }
+        set { Self.ud.set(newValue, forKey: Self.openKey) }
     }
     private static var file: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("FFWD/Library.json")
@@ -43,16 +70,21 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate, NSTab
 
     private var items: [Item] = []
     private var shown: [Int] = []                    // indices into `items`: filtered by the search, in the table's sort order
-    private var missing: Set<String> = []            // paths not on disk when last looked at (shown dimmed)
+    private var missing: Set<String> = []            // paths not on disk when last looked (dimmed); looked up off the main thread
+    private var places: [String: Double] = [:]       // remembered positions by path, read once per `refresh`, not per row
     private var probing = false
+    let panel = LibraryPanel()
     private let table = LibraryTable()
     private let search = NSSearchField()
-    private let mode = LibraryIconButton()            // Play One / Play All
-    private let startButton = LibraryIconButton()    // ask / beginning / last position
-    private let pin = LibraryIconButton()
-    private static let font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-    private static let symbols = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
-    private lazy var panel: NSOpenPanel = {           // kept: a released panel makes the next one slow (see CLAUDE.md, "Keep every panel")
+    private let title = NSTextField(labelWithString: L("Library"))
+    private let empty = NSTextField(labelWithString: L("Drop files here, or click + to add them."))
+    private let more = NSButton(), mover = NSButton(), closer = NSButton()
+    private var shownAs: Place?                       // the place the columns are set up for
+    private weak var dockedIn: PlayerWindowController?
+    private var floatingMade: NSPanel?                // its own window, made the first time it is wanted
+    private var floating: NSPanel { if let f = floatingMade { return f }; let f = makeFloating(); floatingMade = f; return f }
+    private var floatingShown: Bool { floatingMade?.isVisible == true }
+    private lazy var openPanel: NSOpenPanel = {       // kept: a released panel makes the next one slow (see CLAUDE.md, "Keep every panel")
         let p = NSOpenPanel()
         p.allowsMultipleSelection = true; p.canChooseDirectories = true; p.canChooseFiles = true
         p.allowedContentTypes = [.audiovisualContent] + Playlist.extraExtensions.sorted().compactMap { UTType(filenameExtension: $0) }
@@ -60,171 +92,507 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate, NSTab
         return p
     }()
 
-    private static let columns: [(id: String, title: String, width: CGFloat, shown: Bool)] = [
-        ("name", "Name", 240, true), ("path", "Path", 260, true), ("kind", "Kind", 110, true),
-        ("duration", "Duration", 70, true), ("position", "Last Position", 90, false), ("added", "Date Added", 130, false)]
+    private static let columns: [(id: String, title: String, width: CGFloat, side: Bool, wide: Bool)] = [
+        ("name", L("Name"), 220, true, true), ("path", L("Path"), 210, false, true), ("kind", L("Kind"), 150, false, true),
+        ("duration", L("Duration"), 70, true, true), ("position", L("Last Position"), 92, false, false), ("added", L("Date Added"), 130, false, false)]
+    private static let timeColumns: Set<String> = ["duration", "position"]
 
-    private init() {
-        // a utility panel: the small title bar and small controls of a palette; it stays up when FFWD is in the background
-        let w = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 300), styleMask: [.titled, .closable, .resizable, .utilityWindow],
+    private override init() {
+        super.init()
+        build()
+        load()
+        let nc = NotificationCenter.default
+        for n in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+            nc.addObserver(self, selector: #selector(appActiveChanged(_:)), name: n, object: nil)
+        }
+        nc.addObserver(self, selector: #selector(mainChanged(_:)), name: NSWindow.didBecomeMainNotification, object: nil)
+        nc.addObserver(self, selector: #selector(windowClosing(_:)), name: NSWindow.willCloseNotification, object: nil)
+        for n in [NSWindow.didResizeNotification, NSWindow.didMoveNotification, NSWindow.willEnterFullScreenNotification,
+                  NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
+            nc.addObserver(self, selector: #selector(playerMoved(_:)), name: n, object: nil)
+        }
+    }
+
+    // MARK: - Showing it
+
+    /// View › Library: slides it out, or away again.
+    func toggle() { isOpen ? close() : open() }
+
+    func open(in target: PlayerWindowController? = nil) {
+        isOpen = true
+        refresh()
+        settle(in: target, fallback: true)
+    }
+
+    func close() {
+        isOpen = false
+        detach()
+        floatingMade?.orderOut(nil)
+    }
+
+    /// At launch, and whenever a player window opens: back where it was if it was open (a harness has no bundle ID
+    /// and places it itself). Checks the saved flag first, so a launch without the Library never loads it.
+    static func playerOpened() {
+        guard Bundle.main.bundleIdentifier != nil, ud.bool(forKey: openKey) else { return }
+        DispatchQueue.main.async { shared.refresh(); shared.settle(fallback: shared.place == .window) }
+    }
+
+    /// Puts the open panel where `place` says: beside `target` or the front player window, or in its own window.
+    /// At an edge it is a drawer: a small window of its own that comes out from underneath the player's edge and stays
+    /// attached to it, outside the picture. Only where a drawer cannot be (full screen, or no room left on the screen
+    /// on that side) does it lie over the picture inside the window instead, as the playlist does.
+    /// With an edge chosen and no player window to attach to, `fallback` shows it in its own window for now.
+    func settle(in target: PlayerWindowController? = nil, fallback: Bool = false) {
+        guard isOpen else { return }
+        let p = place
+        setColumns(for: p)
+        let wc = p == .window ? nil : (target ?? playerWindow(dockable: true))
+        if let wc, let w = wc.window {
+            floatingMade?.orderOut(nil)
+            if dockedIn !== wc { detach() }
+            dockedIn = wc
+            style(docked: true)
+            if fits(p, beside: w) {
+                if inside { wc.dockLibrary(nil, at: p); inside = false }
+                panel.tucked = p == .left ? .maxX : p == .right ? .minX : .maxY
+                panel.outside = true
+                barTop?.constant = p == .bottom ? 8 : 0      // the player's shadow falls on the bottom drawer's first points
+                slideOut(p, from: w)
+            } else {
+                hideDrawer(animated: false)
+                panel.outside = false; barTop?.constant = 0
+                inside = true
+                wc.dockLibrary(panel, at: p)
+            }
+        } else if p == .window || fallback || floatingShown {
+            detach()
+            style(docked: false); barTop?.constant = 0
+            if panel.superview !== floating.contentView, let c = floating.contentView {
+                panel.removeFromSuperview()
+                panel.alphaValue = 1; panel.frame = c.bounds; panel.autoresizingMask = [.width, .height]
+                c.addSubview(panel)
+            }
+            applyOnTop()
+            floating.orderFront(nil)
+        }
+    }
+
+    /// Away from the player window it was attached to, whichever way it was shown there.
+    private func detach() {
+        if inside { dockedIn?.dockLibrary(nil, at: place); inside = false }
+        hideDrawer(animated: dockedIn != nil)
+        dockedIn = nil
+    }
+
+    // MARK: - The drawer
+
+    /// A harness keeps the drawer out of sight and says it always fits (its player window is parked off the screen).
+    static var drawerHook: ((NSWindow) -> Void)?
+    static var alwaysFits = false
+    private var drawerMade: LibraryDrawer?
+    private var drawerEdge = Place.left
+    private var drawerTurn = 0                         // which slide a finished animation belongs to
+    private var inside = false                         // lying over the picture inside `dockedIn`, not beside it
+    private var drawer: LibraryDrawer {
+        if let d = drawerMade { return d }
+        let d = LibraryDrawer(contentRect: NSRect(x: 0, y: 0, width: 340, height: 400), styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
+        d.isOpaque = false; d.backgroundColor = .clear; d.hasShadow = true
+        d.isReleasedWhenClosed = false; d.hidesOnDeactivate = false; d.animationBehavior = .none
+        d.isMovable = false
+        d.setAccessibilityTitle(L("Library"))
+        Self.drawerHook?(d)
+        drawerMade = d
+        return d
+    }
+
+    /// Where the drawer sits beside `w`: against the edge, a little of it tucked under the window so the two read as one.
+    /// `away`: wholly underneath the window, where it slides out from and back to.
+    private func drawerFrame(_ p: Place, beside w: NSWindow, away: Bool = false) -> NSRect {
+        let f = w.frame, tuck: CGFloat = 3                 // just under the edge: its controls stay clear of the window
+        if p == .bottom {                                  // narrower than the window by a twelfth each side (owner's sketch, 2026-12-13)
+            let h = min(250, f.height - 40), inset = max(14, (f.width / 12).rounded())
+            return NSRect(x: f.minX + inset, y: away ? f.minY + 2 : f.minY - h + tuck, width: f.width - inset * 2, height: h)
+        }
+        var wd = min(320, f.width - 40)
+        if let s = w.screen?.visibleFrame {              // less room on that side: a narrower drawer, down to 200
+            let room = (p == .left ? f.minX - s.minX : s.maxX - f.maxX) + tuck
+            if room < wd, room >= 200 { wd = room.rounded(.down) }
+        }
+        let inset = max(14, (f.height / 25).rounded())
+        let x = p == .left ? (away ? f.minX + 2 : f.minX - wd + tuck) : (away ? f.maxX - wd - 2 : f.maxX - tuck)
+        return NSRect(x: x, y: f.minY + inset, width: wd, height: f.height - inset * 2)
+    }
+
+    /// Room for the drawer on the window's screen (nine tenths of it at least), and not in full screen.
+    private func fits(_ p: Place, beside w: NSWindow) -> Bool {
+        guard !w.styleMask.contains(.fullScreen) else { return false }
+        if Self.alwaysFits { return true }
+        guard let s = w.screen?.visibleFrame else { return false }
+        let r = drawerFrame(p, beside: w), i = r.intersection(s)
+        return !i.isNull && i.width * i.height >= 0.9 * r.width * r.height
+    }
+
+    private func slideOut(_ p: Place, from w: NSWindow) {
+        let d = drawer
+        if panel.superview !== d.contentView, let c = d.contentView {
+            panel.removeFromSuperview()
+            panel.alphaValue = 1; panel.frame = c.bounds; panel.autoresizingMask = [.width, .height]
+            c.addSubview(panel)
+        }
+        drawerTurn += 1
+        let shown = drawerFrame(p, beside: w)
+        if d.parent === w, drawerEdge == p, d.isVisible { d.setFrame(shown, display: true); return }    // the window was resized
+        d.parent?.removeChildWindow(d)
+        drawerEdge = p
+        d.setFrame(drawerFrame(p, beside: w, away: true), display: false)
+        w.addChildWindow(d, ordered: .below)             // underneath the player: it comes out from behind its edge
+        NSAnimationContext.runAnimationGroup { $0.duration = Motion.d(0.3); $0.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            d.animator().setFrame(shown, display: true) }
+    }
+
+    private func hideDrawer(animated: Bool) {
+        guard let d = drawerMade, d.isVisible || d.parent != nil else { return }
+        drawerTurn += 1
+        let turn = drawerTurn
+        let done = { [weak self] in
+            guard let self, self.drawerTurn == turn else { return }
+            d.parent?.removeChildWindow(d); d.orderOut(nil)
+        }
+        guard animated, let w = d.parent, Motion.d(1) > 0 else { done(); return }
+        NSAnimationContext.runAnimationGroup({ $0.duration = 0.22; $0.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            d.animator().setFrame(self.drawerFrame(self.drawerEdge, beside: w, away: true), display: true) }, completionHandler: done)
+    }
+
+    /// The player window changed size or place, or went into or out of full screen: the drawer keeps to its edge, or
+    /// gives way to the panel inside the window where there is no room for it.
+    @objc private func playerMoved(_ n: Notification) {
+        guard isOpen, let w = n.object as? NSWindow, w === dockedIn?.window else { return }
+        if n.name == NSWindow.willEnterFullScreenNotification { hideDrawer(animated: false); return }
+        if n.name == NSWindow.didResizeNotification, !inside, fits(place, beside: w), let d = drawerMade, d.parent === w {
+            d.setFrame(drawerFrame(place, beside: w), display: true); return
+        }
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(resettle), object: nil)
+        perform(#selector(resettle), with: nil, afterDelay: n.name == NSWindow.didMoveNotification ? 0.3 : 0)
+    }
+    @objc private func resettle() { if let wc = dockedIn { settle(in: wc) } }
+
+    // MARK: - Pulling it off and snapping it back (owner, 2026-12-13)
+
+    private var grabbing = false
+    /// A press on the panel's bare parts. Dragging the drawer more than a few points pulls it off its edge into its own
+    /// window, which then follows the pointer; let go near a player window's left, right or bottom edge and it snaps
+    /// back there as a drawer. Its own loop, because the panel changes windows mid-drag.
+    func grab(_ e: NSEvent) {
+        guard let w = panel.window, w === drawerMade || w === floatingMade else { return }   // over the picture it stays put
+        let start = NSEvent.mouseLocation
+        var win = w, origin = w.frame.origin, pulled = w === floatingMade
+        grabbing = true
+        while let n = NSApp.nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: .distantFuture, inMode: .eventTracking, dequeue: true), n.type != .leftMouseUp {
+            let m = NSEvent.mouseLocation
+            if !pulled {
+                guard hypot(m.x - start.x, m.y - start.y) > 12 else { continue }
+                pulled = true
+                let f = w.frame
+                hideDrawer(animated: false); dockedIn = nil
+                place = .window
+                floating.setFrame(floating.frameRect(forContentRect: f), display: false)   // the same size, where it was
+                settle()
+                win = floating; origin = win.frame.origin
+            }
+            win.setFrameOrigin(NSPoint(x: origin.x + m.x - start.x, y: origin.y + m.y - start.y))
+            hint(snapTarget())
+        }
+        grabbing = false
+        hint(nil)
+        if pulled { snapIfNear() }
+    }
+
+    /// The separate window was let go within reach of a player window's edge: it becomes that edge's drawer.
+    private func snapIfNear() {
+        if let (wc, edge) = snapTarget() { place = edge; settle(in: wc) }
+    }
+    /// The player window and edge the separate window would snap to where it is now, if any.
+    private func snapTarget() -> (PlayerWindowController, Place)? {
+        guard isOpen, place == .window, let g = floatingMade?.frame, floatingShown else { return nil }
+        let reach: CGFloat = 48
+        for wc in (NSApp.delegate as? AppDelegate)?.windows ?? [] {
+            guard !wc.inPiP, let w = wc.window, w.isVisible else { continue }
+            let f = w.frame
+            let tall = min(g.maxY, f.maxY) - max(g.minY, f.minY) > min(g.height, f.height) / 3       // beside it, not above or below
+            let wide = min(g.maxX, f.maxX) - max(g.minX, f.minX) > min(g.width, f.width) / 3
+            // near the edge or overlapping it, with its middle still on the outside (or just inside)
+            let edge: Place? = tall && g.maxX > f.minX - reach && g.midX < f.minX + reach ? .left
+                : tall && g.minX < f.maxX + reach && g.midX > f.maxX - reach ? .right
+                : wide && g.maxY > f.minY - reach && g.midY < f.minY + reach ? .bottom : nil
+            if let edge, fits(edge, beside: w) { return (wc, edge) }
+        }
+        return nil
+    }
+    /// While the separate window is dragged within reach: a line in FFWD's colour along the edge it would snap to, as
+    /// long as the drawer would be there (owner, 2026-12-13). Gone when it is out of reach or let go.
+    private var hintMade: NSPanel?
+    private func hint(_ t: (PlayerWindowController, Place)?) {
+        guard let (wc, edge) = t, let w = wc.window else { hintMade?.parent?.removeChildWindow(hintMade!); hintMade?.orderOut(nil); return }
+        let h = hintMade ?? {
+            let h = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            h.isOpaque = false; h.backgroundColor = .clear; h.hasShadow = false; h.ignoresMouseEvents = true
+            h.isReleasedWhenClosed = false; h.hidesOnDeactivate = false; h.animationBehavior = .none
+            let v = NSView(); v.wantsLayer = true; v.layer?.backgroundColor = PlayerStyle.coral.cgColor; v.layer?.cornerRadius = 2
+            h.contentView = v
+            hintMade = h
+            return h
+        }()
+        let d = drawerFrame(edge, beside: w), f = w.frame, t: CGFloat = 4
+        let r = edge == .bottom ? NSRect(x: d.minX, y: f.minY - t / 2, width: d.width, height: t)
+            : NSRect(x: (edge == .left ? f.minX : f.maxX) - t / 2, y: d.minY, width: t, height: d.height)
+        h.setFrame(r, display: true)
+        if h.parent !== w { h.parent?.removeChildWindow(h); w.addChildWindow(h, ordered: .above) }
+    }
+    /// Dragged by its title bar: the same snap once the button is up.
+    func windowDidMove(_ n: Notification) {
+        guard n.object as? NSWindow === floatingMade, !grabbing, isOpen, place == .window else { return }
+        if NSEvent.pressedMouseButtons != 0 { hint(snapTarget()) }
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(dropped), object: nil)
+        perform(#selector(dropped), with: nil, afterDelay: 0.15)
+    }
+    @objc private func dropped() {
+        if NSEvent.pressedMouseButtons != 0 { perform(#selector(dropped), with: nil, afterDelay: 0.15); return }
+        hint(nil)
+        snapIfNear()
+    }
+
+    func move(to p: Place, in target: PlayerWindowController? = nil) {
+        place = p
+        if !isOpen { open(in: target) } else { settle(in: target, fallback: true) }
+    }
+
+    /// The docked panel goes with the user to the player window they bring forward.
+    @objc private func mainChanged(_ n: Notification) {
+        guard isOpen, place != .window, let wc = (n.object as? NSWindow)?.windowController as? PlayerWindowController, wc !== dockedIn, !wc.inPiP else { return }
+        settle(in: wc)
+    }
+    @objc private func windowClosing(_ n: Notification) {
+        guard let w = n.object as? NSWindow else { return }
+        if w === floatingMade, isOpen, dockedIn == nil { isOpen = false; return }   // its own close button
+        guard isOpen, w === dockedIn?.window else { return }
+        hideDrawer(animated: false); inside = false; dockedIn = nil
+        DispatchQueue.main.async { [weak self] in self?.settle() }       // into another player window, if there is one
+    }
+    /// A player window went into or out of Picture in Picture: the small window has no room for the panel.
+    func pipChanged() { if isOpen { settle() } }
+
+    /// The player window a Library file goes into, or the panel docks in: the one in Picture in Picture (playing only),
+    /// else the front one (a blank one included).
+    private func playerWindow(dockable: Bool = false) -> PlayerWindowController? {
+        let all = (NSApp.delegate as? AppDelegate)?.windows ?? []
+        if !dockable, let pip = all.first(where: \.inPiP) { return pip }
+        let front = NSApp.orderedWindows.lazy.compactMap { $0.windowController as? PlayerWindowController }.first { !dockable || !$0.inPiP }
+        return front ?? all.last { !dockable || !$0.inPiP }
+    }
+
+    /// The list or the search field has the keyboard: the player's keys without ⌘ stay out of the way (`validateMenuItem`).
+    func ownsKeys(in w: NSWindow) -> Bool { panel.window === w && typing }
+    /// For the menu bar, without making the Library just to ask.
+    static var typingNow: Bool { ud.bool(forKey: openKey) && shared.isOpen && shared.typing }
+    static func holdsNow(_ w: NSWindow) -> Bool { w is LibraryDrawer }
+    /// The caret is in the search field. Only then do the player's keys step aside; with the list or the bare panel
+    /// active, Space, the arrows and every other player key still work the video (owner, 2026-12-13).
+    var typing: Bool { (panel.window?.firstResponder as? NSView)?.isDescendant(of: search) == true }
+    /// The drawer or the separate window.
+    func holds(_ w: NSWindow) -> Bool { w === drawerMade || w === floatingMade }
+    /// A key the Library has no use for goes to the video it would play into.
+    func sendToPlayer(_ e: NSEvent) { playerWindow()?.view.keyDown(with: e) }
+
+    // MARK: - The panel
+
+    /// A harness keeps the Library's own window out of sight (the screen is the user's).
+    static var windowHook: ((NSWindow) -> Void)?
+    private func makeFloating() -> NSPanel {
+        let w = LibraryDrawer(contentRect: NSRect(x: 0, y: 0, width: 620, height: 320), styleMask: [.titled, .closable, .resizable, .utilityWindow, .hudWindow],
                         backing: .buffered, defer: false)
         w.title = L("Library")
-        w.minSize = NSSize(width: 330, height: 150)
+        w.minSize = NSSize(width: 300, height: 160)
         w.isReleasedWhenClosed = false
         w.hidesOnDeactivate = false
-        w.becomesKeyOnlyIfNeeded = false
-        super.init(window: w)
-        w.delegate = self
-        build()
         w.center()
         w.setFrameAutosaveName("FFWDLibraryPanel")
-        load()
-        applyOnTop()
-        for n in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
-            NotificationCenter.default.addObserver(self, selector: #selector(appActiveChanged(_:)), name: n, object: nil)
-        }
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    func show() {
-        UserDefaults.standard.set(true, forKey: Self.openKey)
-        reload(); table.sizeToFit()                    // columns within the window (a column wider than it put its text out of sight)
-        window?.makeKeyAndOrderFront(nil)
-    }
-    func windowWillClose(_ n: Notification) { UserDefaults.standard.set(false, forKey: Self.openKey) }   // quitting closes no window, so it stays true
-
-    /// At launch: back on screen if it was open when FFWD quit (without taking the keys from the player window).
-    static func reopenIfWasOpen() {
-        guard Bundle.main.bundleIdentifier != nil, UserDefaults.standard.bool(forKey: openKey) else { return }
-        shared.reload(); shared.table.sizeToFit(); shared.window?.orderFront(nil)
+        w.delegate = self
+        Self.windowHook?(w)
+        return w
     }
 
-    // MARK: - Window
+    private func button(_ b: NSButton, _ symbol: String, _ tip: String, _ sel: Selector) {
+        b.title = ""; b.isBordered = false; b.imagePosition = .imageOnly; b.bezelStyle = .accessoryBarAction
+        b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)?.withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
+        b.contentTintColor = .secondaryLabelColor
+        b.toolTip = tip; b.setAccessibilityLabel(tip)
+        b.target = self; b.action = sel
+        b.widthAnchor.constraint(equalToConstant: 22).isActive = true; b.heightAnchor.constraint(equalToConstant: 20).isActive = true
+    }
 
     private func build() {
-        guard let content = window?.contentView else { return }
-        // every icon button alike: borderless, 13 pt symbols in a 22 × 20 pt frame
-        func style(_ b: LibraryIconButton, _ sel: Selector) {
-            b.title = ""; b.bezelStyle = .accessoryBarAction; b.isBordered = false; b.imagePosition = .imageOnly
-            b.target = self; b.action = sel
-            b.widthAnchor.constraint(equalToConstant: 22).isActive = true; b.heightAnchor.constraint(equalToConstant: 20).isActive = true
-        }
-        func icon(_ b: LibraryIconButton, _ symbol: String, _ tip: String) {
-            b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)?.withSymbolConfiguration(Self.symbols)
-            b.tip = tip
-        }
-        let add = LibraryIconButton(), remove = LibraryIconButton()
-        style(add, #selector(addFiles(_:))); icon(add, "plus", L("Add Files…"))
-        style(remove, #selector(removeSelected(_:))); icon(remove, "minus", L("Remove"))
-        search.placeholderString = L("Search by Name")
+        title.font = .systemFont(ofSize: 11, weight: .semibold); title.textColor = .secondaryLabelColor
+        title.setContentHuggingPriority(.required, for: .horizontal)
+        search.placeholderString = L("Search")
         search.sendsSearchStringImmediately = true
         search.delegate = self; search.target = self; search.action = #selector(searchChanged(_:))
-        search.controlSize = .small; search.font = Self.font
+        search.controlSize = .small; search.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         search.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        style(mode, #selector(modeChanged(_:))); style(startButton, #selector(startChanged(_:)))
-        style(pin, #selector(pinChanged(_:)))
-        pin.setButtonType(.pushOnPushOff); pin.isBordered = false     // on: the filled pin
-        icon(pin, "pin", L("Keep on Top"))
-        pin.alternateImage = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: L("Keep on Top"))?.withSymbolConfiguration(Self.symbols)
-        pin.state = UserDefaults.standard.bool(forKey: Self.onTopKey) ? .on : .off
-        let clear = NSButton(title: L("Clear All"), target: self, action: #selector(clearAll(_:)))
-        clear.bezelStyle = .accessoryBarAction; clear.controlSize = .small; clear.font = Self.font
-        syncButtons()
-
-        let bar = NSStackView(views: [add, remove, search, mode, startButton, pin, clear])
+        search.setAccessibilityLabel(L("Search the Library by name"))
+        let add = NSButton()
+        button(add, "plus", L("Add Files…"), #selector(addFiles(_:)))
+        button(more, "ellipsis.circle", L("Library Options"), #selector(showOptions(_:)))
+        button(mover, "macwindow.on.rectangle", "", #selector(toggleWindow(_:)))
+        button(closer, "xmark", L("Close the Library"), #selector(closeClicked(_:)))
+        let bar = NSStackView(views: [title, search, add, more, mover, closer])
         bar.orientation = .horizontal; bar.spacing = 4
-        bar.edgeInsets = NSEdgeInsets(top: 4, left: 6, bottom: 4, right: 6)
+        bar.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 4, right: 8)
         bar.translatesAutoresizingMaskIntoConstraints = false
 
         for c in Self.columns {
             let col = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(c.id))
-            col.title = L(c.title); col.width = c.width; col.minWidth = 36; col.isHidden = !c.shown
-            col.headerCell.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize - 1)
+            let h = LibraryHeaderCell(textCell: c.title)
+            h.alignment = Self.timeColumns.contains(c.id) ? .right : .natural
+            col.headerCell = h
+            col.width = c.width; col.minWidth = Self.timeColumns.contains(c.id) ? 66 : 40      // a time column never loses its title
             col.sortDescriptorPrototype = NSSortDescriptor(key: c.id, ascending: true)
             table.addTableColumn(col)
         }
-        table.rowHeight = 16
-        table.intercellSpacing = NSSize(width: 6, height: 2)
-        table.usesAlternatingRowBackgroundColors = true
+        table.headerView = LibraryHeader(frame: NSRect(x: 0, y: 0, width: 100, height: 22))
+        table.rowHeight = 24
+        table.intercellSpacing = NSSize(width: 8, height: 2)
+        table.backgroundColor = .clear
+        table.style = .plain
         table.allowsMultipleSelection = true
         table.allowsColumnReordering = true
-        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle   // the columns share the window's width, as in Finder
-        table.style = .fullWidth
+        table.columnAutoresizingStyle = .noColumnAutoresizing                 // `fitColumns` gives the name what is left
         table.dataSource = self; table.delegate = self
         table.target = self; table.doubleAction = #selector(playClicked(_:))
         table.onDelete = { [weak self] in self?.removeSelected(nil) }
         table.onReturn = { [weak self] in self?.playSelected(nil) }
         table.registerForDraggedTypes([.fileURL])
         table.setDraggingSourceOperationMask(.copy, forLocal: false)
+        table.setAccessibilityLabel(L("Library"))
         let header = NSMenu(); header.delegate = self          // right-click a column title: which columns show, like Finder's list view
         table.headerView?.menu = header
         let rowMenu = NSMenu(); rowMenu.delegate = self
         table.menu = rowMenu
-        table.autosaveName = "FFWDLibraryTable"                 // widths, order, hidden columns and sort, after the columns exist
-        table.autosaveTableColumns = true
 
         let scroll = NSScrollView()
         scroll.documentView = table
+        scroll.drawsBackground = false
         scroll.hasVerticalScroller = true; scroll.hasHorizontalScroller = true; scroll.autohidesScrollers = true
+        scroll.horizontalScrollElasticity = .none
+        scroll.contentView.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(clipChanged(_:)), name: NSView.frameDidChangeNotification, object: scroll.contentView)
         scroll.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(bar); content.addSubview(scroll)
+        empty.font = .systemFont(ofSize: 12); empty.textColor = .tertiaryLabelColor; empty.alignment = .center
+        empty.lineBreakMode = .byWordWrapping; empty.maximumNumberOfLines = 0
+        empty.translatesAutoresizingMaskIntoConstraints = false
+        panel.onDrop = { [weak self] urls in self?.add(urls) }
+        panel.onGrab = { [weak self] e in self?.grab(e) }
+        panel.addSubview(bar); panel.addSubview(scroll); panel.addSubview(empty)
+        let top = bar.topAnchor.constraint(equalTo: panel.topAnchor); barTop = top
         NSLayoutConstraint.activate([
-            bar.topAnchor.constraint(equalTo: content.topAnchor), bar.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            bar.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: bar.bottomAnchor), scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor), scroll.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            top, bar.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: bar.bottomAnchor), scroll.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 6),
+            scroll.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -6), scroll.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -6),
+            empty.centerXAnchor.constraint(equalTo: scroll.centerXAnchor), empty.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
+            empty.widthAnchor.constraint(lessThanOrEqualTo: scroll.widthAnchor, constant: -24),
         ])
     }
 
-    private func syncButtons() {
-        let all = playsAll, s = start
-        let modeTip = all ? L("Play All: double-click plays the list as shown, from that file on") : L("Play One: double-click plays that file only")
-        mode.image = NSImage(systemSymbolName: all ? "play.square.stack" : "play.square", accessibilityDescription: modeTip)?.withSymbolConfiguration(Self.symbols)
-        mode.tip = modeTip
-        startButton.image = NSImage(systemSymbolName: s.symbol, accessibilityDescription: s.tip)?.withSymbolConfiguration(Self.symbols)
-        startButton.tip = s.tip
+    /// In the player: a rounded dark panel with its own title and close button. In its window: the window supplies both.
+    private func style(docked: Bool) {
+        panel.docked = docked
+        title.isHidden = !docked; closer.isHidden = !docked
+        let tip = docked ? L("Move to a Separate Window") : L("Move Back into the Player")
+        mover.image = NSImage(systemSymbolName: docked ? "macwindow.on.rectangle" : "arrow.down.backward.square", accessibilityDescription: tip)?
+            .withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
+        mover.toolTip = tip; mover.setAccessibilityLabel(tip)
     }
-    @objc private func modeChanged(_ s: Any?) { playsAll.toggle() }
-    @objc private func startChanged(_ s: Any?) { start = Start(rawValue: (start.rawValue + 1) % Start.allCases.count) ?? .ask }
 
-    /// Kept on top: above FFWD's own windows (and a full-screen player) while FFWD is the active app, a normal window otherwise;
-    /// with a player in Picture in Picture it floats over every app and Space along with it.
+    /// Each kind of place keeps its own widths, order, hidden columns and sort (`Place.columnsName`).
+    private func setColumns(for p: Place) {
+        guard shownAs.map({ $0.columnsName }) != p.columnsName else { shownAs = p; return }
+        shownAs = p
+        table.autosaveTableColumns = false
+        for c in Self.columns { table.tableColumn(withIdentifier: .init(c.id))?.isHidden = !(p.wide ? c.wide : c.side) }
+        table.autosaveName = p.columnsName                      // after the defaults, so a saved set-up wins
+        table.autosaveTableColumns = true
+        fitColumns()
+        reload()
+    }
+
+    /// The Name column takes the width the others leave, so the list is exactly as wide as the panel and never scrolls
+    /// sideways over empty space (owner, 2026-12-13: names were cut to a few letters beside a wide blank). Only when the
+    /// other columns alone are wider than the panel does it scroll. Each place keeps its own widths (`columnsName`).
+    private var barTop: NSLayoutConstraint?              // extra space above the header row
+    private var fitting = false
+    private func fitColumns() {
+        guard !fitting, let clip = table.enclosingScrollView?.contentView, clip.bounds.width > 50,
+              let name = table.tableColumn(withIdentifier: .init("name")), !name.isHidden else { return }
+        fitting = true; defer { fitting = false }
+        // no column wider than its longest entry (owner, same day: the rest was empty space); a narrower one the user set stays
+        let gap = table.intercellSpacing.width
+        var others: CGFloat = 0
+        let path = table.tableColumn(withIdentifier: .init("path")).flatMap { $0.isHidden ? nil : $0 }
+        for c in table.tableColumns where !c.isHidden && c !== name {
+            let n = max(c.minWidth, need(c))
+            c.maxWidth = n
+            if c.width > n || !sized.contains(c.identifier.rawValue + (shownAs?.columnsName ?? "")) { c.width = n }
+            if c !== path { others += c.width + gap }
+        }
+        // the name comes first; a long path gets what is then left (it is cut at its start), never under 80
+        let room = clip.bounds.width - others - gap - (path == nil ? 0 : 80 + gap)
+        let w = max(120, min(need(name), room))
+        if abs(name.width - w) > 0.5 { name.width = w }
+        if let path { let pw = max(80, min(path.width, clip.bounds.width - others - gap - w - gap)); if abs(path.width - pw) > 0.5 { path.width = pw } }
+    }
+    /// Columns the user has dragged narrower, per place: those keep their width; the rest follow their content.
+    private var sized: Set<String> {
+        get { Set(Self.ud.stringArray(forKey: "libraryColumnsSized") ?? []) }
+        set { Self.ud.set(Array(newValue), forKey: "libraryColumnsSized") }
+    }
+    func tableViewColumnDidResize(_ n: Notification) {
+        if !fitting, let c = n.userInfo?["NSTableColumn"] as? NSTableColumn, c.identifier.rawValue != "name", let p = shownAs,
+           (NSApp.currentEvent?.type == .leftMouseDragged || NSApp.currentEvent?.type == .leftMouseUp) {
+            sized.insert(c.identifier.rawValue + p.columnsName)
+        }
+        fitColumns()
+    }
+    @objc private func clipChanged(_ n: Notification) { fitColumns() }
+
+    /// Kept on top (its own window only): above FFWD's windows, and a full-screen player, while FFWD is the active app,
+    /// a normal window otherwise; with a player in Picture in Picture it floats over every app and Space along with it.
     private func applyOnTop() {
-        let pinned = pin.state == .on
+        guard let floating = floatingMade else { return }
+        let pinned = onTop
         let pip = (NSApp.delegate as? AppDelegate)?.windows.contains(where: \.inPiP) == true
-        window?.level = pinned && (NSApp.isActive || pip) ? .floating : .normal
-        window?.collectionBehavior = !pinned ? [] : pip ? [.canJoinAllSpaces, .fullScreenAuxiliary] : [.fullScreenAuxiliary]
+        floating.level = pinned && (NSApp.isActive || pip) ? .floating : .normal
+        floating.collectionBehavior = !pinned ? [] : pip ? [.canJoinAllSpaces, .fullScreenAuxiliary] : [.fullScreenAuxiliary]
     }
-    @objc private func pinChanged(_ s: Any?) { UserDefaults.standard.set(pin.state == .on, forKey: Self.onTopKey); applyOnTop() }
-    @objc private func appActiveChanged(_ n: Notification) { applyOnTop() }
+    @objc private func appActiveChanged(_ n: Notification) { if isOpen { applyOnTop() } }
     @objc private func searchChanged(_ s: Any?) { reload() }
-
-    func windowDidBecomeKey(_ n: Notification) { reload(); applyOnTop() }      // Last Position changes while videos play; PiP may have changed
+    func windowDidBecomeKey(_ n: Notification) { refresh(); applyOnTop() }      // Last Position changes while videos play; PiP may have changed
 
     // MARK: - The list
 
     private func load() {
         guard let d = try? Data(contentsOf: Self.file), let saved = try? JSONDecoder().decode([Item].self, from: d) else { return }
         items = saved
-        var moved = false
-        for i in items.indices where !FileManager.default.fileExists(atPath: items[i].path) {   // moved or renamed since: follow the bookmark
-            var stale = false
-            if let b = items[i].bookmark, let u = try? URL(resolvingBookmarkData: b, options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &stale),
-               FileManager.default.fileExists(atPath: u.path) {
-                items[i].path = u.standardizedFileURL.path
-                if stale { items[i].bookmark = try? u.bookmarkData() }
-                moved = true
-            }
-        }
-        if moved { save() }
         probeDurations()
     }
 
     private func save() {
-        let f = Self.file
-        try? FileManager.default.createDirectory(at: f.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let d = try? JSONEncoder().encode(items) { try? d.write(to: f, options: .atomic) }
+        let f = Self.file, snapshot = items
+        Self.disk.async {
+            try? FileManager.default.createDirectory(at: f.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if let d = try? JSONEncoder().encode(snapshot) { try? d.write(to: f, options: .atomic) }
+        }
     }
+    private static let disk = DispatchQueue(label: "ffwd.library", qos: .utility)
 
     /// Files (folders become their videos, as a drop on a player does), each once.
     func add(_ urls: [URL]) {
@@ -237,7 +605,36 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate, NSTab
         save(); reload(); probeDurations()
     }
 
-    /// Rebuild `shown` from the search and the sort, keeping the selection.
+    /// What changes behind the list's back: which files are still there (and where a moved one went, by its bookmark)
+    /// and the remembered positions. The disk is asked off the main thread: a sleeping drive must not stall the window.
+    func refresh() {
+        places = [:]
+        if table.tableColumn(withIdentifier: .init("position"))?.isHidden == false || table.sortDescriptors.first?.key == "position" {
+            for i in items { if let t = PlaybackMemory.position(for: i.url, duration: i.duration ?? 0) { places[i.path] = t } }
+        }
+        reload()
+        let snapshot = items
+        Self.disk.async { [weak self] in
+            var gone: Set<String> = [], moved: [String: (String, Data?)] = [:]
+            for i in snapshot where !FileManager.default.fileExists(atPath: i.path) {
+                var stale = false
+                if let b = i.bookmark, let u = try? URL(resolvingBookmarkData: b, options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &stale),
+                   FileManager.default.fileExists(atPath: u.path) {
+                    moved[i.path] = (u.standardizedFileURL.path, stale ? try? u.bookmarkData() : b)
+                } else { gone.insert(i.path) }
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                for j in self.items.indices { if let m = moved[self.items[j].path] { self.items[j].path = m.0; self.items[j].bookmark = m.1 } }
+                if !moved.isEmpty { self.save() }
+                guard gone != self.missing || !moved.isEmpty else { return }
+                self.missing = gone
+                self.reload()
+            }
+        }
+    }
+
+    /// Rebuild `shown` from the search and the sort, keeping the selection. Asks the disk nothing.
     private func reload() {
         let selected = Set(table.selectedRowIndexes.compactMap { shown.indices.contains($0) ? items[shown[$0]].path : nil })
         let q = search.stringValue.trimmingCharacters(in: .whitespaces)
@@ -250,7 +647,7 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate, NSTab
                 case "path": return x.path.localizedStandardCompare(y.path) == .orderedAscending
                 case "kind": return kind(x).localizedStandardCompare(kind(y)) == .orderedAscending
                 case "duration": return (x.duration ?? 0) < (y.duration ?? 0)
-                case "position": return (position(x) ?? 0) < (position(y) ?? 0)
+                case "position": return (places[x.path] ?? 0) < (places[y.path] ?? 0)
                 case "added": return x.added < y.added
                 default: return x.url.lastPathComponent.localizedStandardCompare(y.url.lastPathComponent) == .orderedAscending
                 }
@@ -258,16 +655,19 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate, NSTab
             idx.sort { s.ascending ? less($0, $1) : less($1, $0) }
         }
         shown = idx
-        missing = Set(idx.map { items[$0].path }.filter { !FileManager.default.fileExists(atPath: $0) })
-        table.reloadData()
+        empty.isHidden = !items.isEmpty
+        table.reloadData(); fitColumns()
         table.selectRowIndexes(IndexSet(shown.indices.filter { selected.contains(items[shown[$0]].path) }), byExtendingSelection: false)
     }
 
+    private var kinds: [String: String] = [:]
     private func kind(_ i: Item) -> String {
-        let ext = i.url.pathExtension
-        return UTType(filenameExtension: ext)?.localizedDescription ?? ext.uppercased()
+        let ext = i.url.pathExtension.lowercased()
+        if let k = kinds[ext] { return k }
+        let k = UTType(filenameExtension: ext)?.localizedDescription ?? ext.uppercased()
+        kinds[ext] = k
+        return k
     }
-    private func position(_ i: Item) -> Double? { PlaybackMemory.position(for: i.url, duration: i.duration ?? 0) }
 
     /// Each duration once, one file at a time in the background (AVFoundation where it plays the file, else libavformat).
     private func probeDurations() {
@@ -287,10 +687,10 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate, NSTab
     }
 
     private static func duration(of url: URL) async -> Double {
-        guard FileManager.default.fileExists(atPath: url.path) else { return 0 }
-        let a = AVURLAsset(url: url)
-        if (try? await a.load(.isPlayable)) == true, let d = try? await a.load(.duration), d.seconds.isFinite, d.seconds > 0 { return d.seconds }
-        return await Task.detached {
+        await Task.detached(priority: .utility) {
+            guard FileManager.default.fileExists(atPath: url.path) else { return 0.0 }
+            let a = AVURLAsset(url: url)
+            if (try? await a.load(.isPlayable)) == true, let d = try? await a.load(.duration), d.seconds.isFinite, d.seconds > 0 { return d.seconds }
             var c: UnsafeMutablePointer<AVFormatContext>?
             guard avformat_open_input(&c, url.path, nil, nil) >= 0, let ctx = c else { return 0.0 }
             defer { avformat_close_input(&c) }
@@ -305,7 +705,7 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate, NSTab
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard let col = tableColumn, shown.indices.contains(row) else { return nil }
-        let it = items[shown[row]]
+        let it = items[shown[row]], key = col.identifier.rawValue
         let id = NSUserInterfaceItemIdentifier("cell")
         let cell = tableView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView ?? {
             let c = NSTableCellView(); c.identifier = id
@@ -317,24 +717,40 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate, NSTab
                                          t.centerYAnchor.constraint(equalTo: c.centerYAnchor)])
             return c
         }()
-        let t: String
-        switch col.identifier.rawValue {
-        case "path": t = (it.url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
-        case "kind": t = kind(it)
-        case "duration": t = it.duration.map { $0 > 0 ? ControlBar.fmt($0) : "—" } ?? "…"
-        case "position": t = position(it).map(ControlBar.fmt) ?? ""
-        case "added": t = DateFormatter.localizedString(from: it.added, dateStyle: .medium, timeStyle: .short)
-        default: t = it.url.lastPathComponent
-        }
+        let t = text(it, key)
+        let gone = missing.contains(it.path), time = Self.timeColumns.contains(key)
         cell.textField?.stringValue = t
-        cell.textField?.alignment = ["duration", "position"].contains(col.identifier.rawValue) ? .right : .natural
-        cell.textField?.font = ["duration", "position"].contains(col.identifier.rawValue) ? .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular) : Self.font
-        cell.textField?.textColor = missing.contains(it.path) ? .tertiaryLabelColor : .labelColor
-        cell.toolTip = missing.contains(it.path) ? L("File not found") : nil
+        cell.textField?.alignment = time ? .right : .natural
+        cell.textField?.lineBreakMode = key == "path" ? .byTruncatingHead : .byTruncatingMiddle
+        cell.textField?.font = Self.font(key)
+        cell.textField?.textColor = gone ? .tertiaryLabelColor : key == "name" ? .labelColor : .secondaryLabelColor
+        cell.toolTip = gone ? L("File not found") : key == "name" ? it.url.lastPathComponent : nil
         return cell
     }
 
-    func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) { reload() }
+    private func text(_ it: Item, _ key: String) -> String {
+        switch key {
+        case "path": return (it.url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
+        case "kind": return kind(it)
+        case "duration": return it.duration.map { $0 > 0 ? ControlBar.fmt($0) : "—" } ?? "…"
+        case "position": return places[it.path].map(ControlBar.fmt) ?? ""
+        case "added": return DateFormatter.localizedString(from: it.added, dateStyle: .short, timeStyle: .short)
+        default: return it.url.deletingPathExtension().lastPathComponent          // as the playlist shows names
+        }
+    }
+    private static func font(_ key: String) -> NSFont {
+        timeColumns.contains(key) ? .monospacedDigitSystemFont(ofSize: 11, weight: .regular) : .systemFont(ofSize: key == "name" ? 12 : 11)
+    }
+    /// What a column needs to show its longest entry (of the first 400 rows) and its title in full.
+    private func need(_ col: NSTableColumn) -> CGFloat {
+        let key = col.identifier.rawValue, f = Self.font(key)
+        var w = (col.headerCell.stringValue as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 10, weight: .medium)]).width + 12 + 16   // title, its margins, the sort arrow
+        for r in shown.prefix(400) { w = max(w, (text(items[r], key) as NSString).size(withAttributes: [.font: f]).width + 8) }
+        return w.rounded(.up)
+    }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { LibraryRowView() }
+    func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) { refresh() }
 
     // dragging files in from Finder, and rows out to other apps
     func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation op: NSTableView.DropOperation) -> NSDragOperation {
@@ -351,7 +767,7 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate, NSTab
         shown.indices.contains(row) ? items[shown[row]].url as NSURL : nil
     }
 
-    // MARK: - Menus (column titles, and rows)
+    // MARK: - Menus (column titles, rows, and the options: the ⋯ button and View › Library Options)
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
@@ -362,21 +778,59 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate, NSTab
             }
             return
         }
-        let rows = clickedRows()
-        guard !rows.isEmpty else {
-            menu.addItem(withTitle: L("Add Files…"), action: #selector(addFiles(_:)), keyEquivalent: "").target = self
-            return
-        }
+        guard !clickedRows().isEmpty else { fill(menu); return }
         menu.addItem(withTitle: L("Play"), action: #selector(playSelected(_:)), keyEquivalent: "").target = self
         menu.addItem(withTitle: L("Show in Finder"), action: #selector(reveal(_:)), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: L("Remove from Library"), action: #selector(removeSelected(_:)), keyEquivalent: "").target = self
     }
+
+    /// Every Library command, so each is in the menu bar too (View › Library Options).
+    func fill(_ menu: NSMenu) {
+        func item(_ t: String, _ sel: Selector, on: Bool = false, tag: Int = 0) {
+            let m = menu.addItem(withTitle: t, action: sel, keyEquivalent: "")
+            m.target = self; m.state = on ? .on : .off; m.tag = tag
+        }
+        item(L("Add Files…"), #selector(addFiles(_:)))
+        item(L("Add the Current Video"), #selector(addCurrent(_:)))
+        item(L("Play"), #selector(playSelected(_:)))
+        item(L("Show in Finder"), #selector(reveal(_:)))
+        item(L("Remove from Library"), #selector(removeSelected(_:)))
+        menu.addItem(.separator())
+        item(L("Play All in Order"), #selector(togglePlayAll(_:)), on: playsAll)
+        for s in Start.allCases { item(s.title, #selector(chooseStart(_:)), on: start == s, tag: s.rawValue) }
+        menu.addItem(.separator())
+        for p in Place.allCases { item(p.title, #selector(choosePlace(_:)), on: place == p, tag: p.rawValue) }
+        item(L("Keep the Separate Window on Top"), #selector(toggleOnTop(_:)), on: onTop)
+        menu.addItem(.separator())
+        item(L("Clear All…"), #selector(clearAll(_:)))
+    }
+
+    func validateMenuItem(_ m: NSMenuItem) -> Bool {
+        switch m.action {
+        case #selector(playSelected(_:)), #selector(reveal(_:)), #selector(removeSelected(_:)): return isOpen && !clickedRows().isEmpty
+        case #selector(addCurrent(_:)): return playerWindow()?.url?.isFileURL == true
+        case #selector(clearAll(_:)): return !items.isEmpty
+        case #selector(toggleOnTop(_:)): return place == .window
+        default: return true
+        }
+    }
+
+    @objc private func showOptions(_ s: Any?) {
+        let m = NSMenu(); fill(m)
+        m.popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.height + 4), in: more)
+    }
+    @objc private func togglePlayAll(_ s: Any?) { playsAll.toggle() }
+    @objc private func chooseStart(_ m: NSMenuItem) { start = Start(rawValue: m.tag) ?? .ask }
+    @objc private func choosePlace(_ m: NSMenuItem) { move(to: Place(rawValue: m.tag) ?? .left) }
+    @objc private func toggleOnTop(_ s: Any?) { onTop.toggle() }
+    @objc private func toggleWindow(_ s: Any?) { move(to: place == .window ? lastDock : .window) }
+    @objc private func closeClicked(_ s: Any?) { close() }
     @objc private func toggleColumn(_ m: NSMenuItem) {
         guard let col = m.representedObject as? NSTableColumn else { return }
         col.isHidden.toggle()
         if !col.isHidden, let c = Self.columns.first(where: { $0.id == col.identifier.rawValue }) { col.width = c.width }   // back at its own width
-        table.sizeToFit(); reload()
+        fitColumns(); refresh()
     }
 
     /// The rows a menu or command acts on: the clicked row (with the selection if it is part of it), else the selection.
@@ -393,8 +847,13 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate, NSTab
     // MARK: - Commands
 
     @objc func addFiles(_ s: Any?) {
-        guard let w = window else { return }
-        panel.beginSheetModal(for: w) { [weak self] r in if r == .OK { self?.add(self?.panel.urls ?? []) } }
+        if !isOpen { open() }
+        guard let w = panel.window else { return }
+        openPanel.beginSheetModal(for: w) { [weak self] r in if r == .OK { self?.add(self?.openPanel.urls ?? []) } }
+    }
+    @objc private func addCurrent(_ s: Any?) {
+        guard let u = playerWindow()?.url, u.isFileURL else { return }
+        add([u]); if !isOpen { open() }
     }
 
     @objc private func removeSelected(_ s: Any?) {
@@ -407,25 +866,21 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate, NSTab
 
     /// Asks first: the list is the user's work, but the files themselves are never touched.
     @objc private func clearAll(_ s: Any?) {
-        guard !items.isEmpty, let w = window else { return }
+        guard !items.isEmpty else { return }
         let a = NSAlert()
         a.messageText = L("Remove all files from the Library?")
         a.informativeText = L("The files themselves are not deleted.")
         a.addButton(withTitle: L("Clear All")); a.addButton(withTitle: L("Cancel"))
-        a.beginSheetModal(for: w) { [weak self] r in
+        let done: (NSApplication.ModalResponse) -> Void = { [weak self] r in
             guard r == .alertFirstButtonReturn, let self else { return }
             self.items = []; self.save(); self.reload()
         }
+        if let w = panel.window, isOpen { a.beginSheetModal(for: w, completionHandler: done) } else { done(a.runModal()) }
     }
 
     @objc private func playClicked(_ s: Any?) { if table.clickedRow >= 0 { play(row: table.clickedRow) } }
     @objc private func playSelected(_ s: Any?) { if let r = clickedRows().first { play(row: r) } }
 
-    /// The player window a Library file goes into: the one in Picture in Picture, else the front one (a blank one included).
-    private func playerWindow() -> PlayerWindowController? {
-        (NSApp.delegate as? AppDelegate)?.windows.first(where: \.inPiP)
-            ?? NSApp.orderedWindows.lazy.compactMap { $0.windowController as? PlayerWindowController }.first
-    }
     private func shows(_ w: PlayerWindowController, _ path: String) -> Bool { w.url?.isFileURL == true && w.url?.standardizedFileURL.path == path }
 
     /// `url` as the only video of `target` (a window in PiP stays in PiP), or of a new window when no player is open; `t` is
@@ -444,25 +899,27 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate, NSTab
             guard let w = app.windows.last else { return }
             wc = w
         }
+        refresh()                                      // the place the last file was left at
         let path = url.standardizedFileURL.path
         wc.onLastFinished = { [weak self, weak wc] in
             guard let self, let wc, self.shows(wc, path) else { return false }   // something else opened in the window since
-            self.next(after: path, in: wc)
-            return true
+            return self.next(after: path, in: wc)
         }
     }
 
-    /// Play All: the next row as shown (skipping missing files), started as Settings › Resume says; Play One: nothing.
-    private func next(after path: String, in wc: PlayerWindowController) {
+    /// Play All: the next row as shown (skipping missing files), started as Settings › Resume says. False when there is
+    /// nothing to hand over (Play One, or the end of the list), so the window's own rules apply (next video in folder).
+    private func next(after path: String, in wc: PlayerWindowController) -> Bool {
         guard playsAll, let i = shown.firstIndex(where: { items[$0].path == path }),
-              let r = shown.indices.dropFirst(i + 1).first(where: { FileManager.default.fileExists(atPath: items[shown[$0]].path) }) else { return }
+              let r = shown.indices.dropFirst(i + 1).first(where: { !missing.contains(items[shown[$0]].path) && FileManager.default.fileExists(atPath: items[shown[$0]].path) }) else { return false }
         table.selectRowIndexes(IndexSet(integer: r), byExtendingSelection: false); table.scrollRowToVisible(r)
         start(items[shown[r]].url, in: wc, at: nil)
+        return true
     }
 
     /// Plays the row's file in the front player window (or the one in Picture in Picture), in place of what it showed; with
-    /// Play All the rows after it follow, one at a time. Only the file clicked starts as the start button says (asking by
-    /// default); the rest follow Settings › Resume.
+    /// Play All the rows after it follow, one at a time. Only the file chosen starts as `Start` says (asking by default);
+    /// the rest follow Settings › Resume.
     private func play(row: Int) {
         guard shown.indices.contains(row), let app = NSApp.delegate as? AppDelegate else { return }
         let it = items[shown[row]], url = it.url
@@ -470,20 +927,20 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate, NSTab
         app.windows.filter { shows($0, it.path) }.forEach { $0.view.savePosition() }  // its place as of now, not the last 30 s save
         let target = playerWindow()
         func go(at t: Double?) { start(url, in: target, at: t) }
-        guard let t = position(it) else { go(at: nil); return }
+        guard let t = PlaybackMemory.position(for: url, duration: it.duration ?? 0) else { go(at: nil); return }
         switch start {
         case .beginning: go(at: 0); return
         case .resume: go(at: t); return
         case .ask: break
         }
-        guard let w = window else { go(at: t); return }
+        guard let w = panel.window else { go(at: t); return }
         let a = NSAlert()
         a.messageText = String(format: L("Resume “%@”?"), url.lastPathComponent)
         a.informativeText = String(format: L("You stopped at %@."), ControlBar.fmt(t))
         a.addButton(withTitle: String(format: L("Resume at %@"), ControlBar.fmt(t)))
         a.addButton(withTitle: L("Start from Beginning"))
         a.addButton(withTitle: L("Cancel"))
-        a.showsSuppressionButton = true                // unticked each time; ticked, it sets the start button
+        a.showsSuppressionButton = true                // unticked each time; ticked, it sets `Start`
         a.suppressionButton?.title = L("Always do this")
         a.beginSheetModal(for: w) { [weak self] r in
             let always = a.suppressionButton?.state == .on
@@ -496,64 +953,73 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate, NSTab
     }
 }
 
-/// An icon button whose tip comes up after a quarter second (the system's tooltips wait about two), and changes in place
-/// when a click changes it.
-final class LibraryIconButton: NSButton {
-    var tip = "" { didSet { setAccessibilityLabel(tip); if QuickTip.shared.owner === self { QuickTip.shared.show(tip, under: self) } } }
-    private var area: NSTrackingArea?
-    private var due = 0                               // which hover the pending tip belongs to
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let area { removeTrackingArea(area) }      // only ours: the button keeps its own for the hover bezel
-        let a = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
-        addTrackingArea(a); area = a
+/// The Library's background and frame: the dark translucent panel of the playlist, rounded while it sits in a player.
+/// Clicks on it never reach the video underneath (or drag the window), and files dropped anywhere on it are added.
+final class LibraryPanel: NSView {
+    private let effect = NSVisualEffectView()
+    private let shade = NSView()
+    var onDrop: (([URL]) -> Void)?
+    /// `docked`: at a player's edge (rounded, with its own title and close button). `outside`: as the drawer beside the
+    /// window, where what shows through is the desktop, not the picture.
+    var docked = true { didSet { restyle() } }
+    var outside = false { didSet { restyle() } }
+    var tucked = NSRectEdge.maxX { didSet { if outside { restyle() } } }   // the drawer's side that meets the player: square corners there
+    private func restyle() {
+        effect.blendingMode = docked && !outside ? .withinWindow : .behindWindow
+        effect.layer?.cornerRadius = docked ? 10 : 0
+        shade.isHidden = !docked || outside                   // only over a picture do the names need the extra dark
+        if docked && outside { effect.maskImage = Self.mask(10, square: tucked) } else { effect.maskImage = nil }
     }
-    override func mouseEntered(with e: NSEvent) {
-        super.mouseEntered(with: e)
-        due += 1; let n = due
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-            guard let self, self.due == n, self.window?.isVisible == true else { return }
-            QuickTip.shared.show(self.tip, under: self)
-        }
+    /// A rounded shape for the drawer's see-through background (a layer's corner radius does not cut behind-window blur).
+    private static func mask(_ r: CGFloat, square: NSRectEdge) -> NSImage {
+        let i = NSImage(size: NSSize(width: r * 2 + 1, height: r * 2 + 1), flipped: false) { rect in
+            var b = rect                                  // run past the square side, so only the far corners are round
+            switch square { case .maxX: b.size.width += r; case .minX: b.origin.x -= r; b.size.width += r; default: b.size.height += r }
+            NSColor.black.setFill(); NSBezierPath(roundedRect: b, xRadius: r, yRadius: r).fill(); return true }
+        i.capInsets = NSEdgeInsets(top: r, left: r, bottom: r, right: r); i.resizingMode = .stretch
+        return i
     }
-    override func mouseExited(with e: NSEvent) { super.mouseExited(with: e); due += 1; QuickTip.shared.hide(self) }
-    override func viewWillMove(toWindow w: NSWindow?) { if w == nil { due += 1; QuickTip.shared.hide(self) } }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        appearance = NSAppearance(named: .darkAqua)
+        effect.material = .hudWindow; effect.blendingMode = .withinWindow; effect.state = .active
+        effect.wantsLayer = true; effect.layer?.cornerRadius = 10; effect.layer?.masksToBounds = true
+        effect.autoresizingMask = [.width, .height]
+        addSubview(effect)
+        shade.wantsLayer = true; shade.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.45).cgColor   // names stay readable over a bright picture
+        shade.layer?.cornerRadius = 10
+        addSubview(shade)
+        registerForDraggedTypes([.fileURL])
+        setAccessibilityRole(.group); setAccessibilityLabel(L("Library"))
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() { super.layout(); effect.frame = bounds; shade.frame = bounds }
+    override var mouseDownCanMoveWindow: Bool { false }
+    var onGrab: ((NSEvent) -> Void)?
+    override func mouseDown(with e: NSEvent) { onGrab?(e) }   // a press on its bare parts drags it (`Library.grab`)
+    override func scrollWheel(with e: NSEvent) {}             // a swipe over the panel's edge is not a seek
+    private func urls(_ info: NSDraggingInfo) -> [URL] {
+        (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+    }
+    override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation { urls(info).isEmpty ? [] : .copy }
+    override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
+        let u = urls(info)
+        guard !u.isEmpty else { return false }
+        onDrop?(u); return true
+    }
 }
 
-/// The small tip under a `LibraryIconButton`: one borderless panel, moved from button to button.
-final class QuickTip {
-    static let shared = QuickTip()
-    private(set) weak var owner: NSView?
-    private let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-    private let label = NSTextField(labelWithString: "")
-    private init() {
-        panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true
-        panel.level = .popUpMenu; panel.ignoresMouseEvents = true; panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        let box = NSVisualEffectView()
-        box.material = .toolTip; box.state = .active; box.wantsLayer = true; box.layer?.cornerRadius = 4
-        label.font = .toolTipsFont(ofSize: NSFont.smallSystemFontSize)
-        box.addSubview(label)
-        panel.contentView = box
-    }
-    func show(_ text: String, under v: NSView) {
-        guard let w = v.window, !text.isEmpty else { return }
-        owner = v; label.stringValue = text
-        let s = label.intrinsicContentSize
-        let size = NSSize(width: ceil(s.width) + 12, height: ceil(s.height) + 6)
-        label.frame = NSRect(x: 6, y: 3, width: ceil(s.width), height: ceil(s.height))
-        let r = w.convertToScreen(v.convert(v.bounds, to: nil))
-        var o = NSPoint(x: r.minX, y: r.minY - size.height - 4)
-        if let vis = w.screen?.visibleFrame {                   // on screen: left or right edge, or above when there is no room below
-            o.x = min(max(o.x, vis.minX), vis.maxX - size.width)
-            if o.y < vis.minY { o.y = r.maxY + 4 }
-        }
-        panel.setFrame(NSRect(origin: o, size: size), display: true)
-        panel.orderFront(nil)
-    }
-    func hide(_ v: NSView) { guard owner === v else { return }; owner = nil; panel.orderOut(nil) }
+/// The drawer's window: no title bar, but it can take the keyboard (the search field, and the list's own keys).
+final class LibraryDrawer: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+    override func keyDown(with e: NSEvent) { Library.shared.sendToPlayer(e) }   // nothing in it took the key: it is the player's
 }
 
-/// Delete removes the selected rows and Return plays the first, as in Finder.
+/// Delete removes the selected rows and Return plays the first, as in Finder; Escape hands the keys back to the player.
+/// The three are a focused list's own keys (like a text field's), not player commands, so they are not table rows.
 final class LibraryTable: NSTableView {
     var onDelete: (() -> Void)?
     var onReturn: (() -> Void)?
@@ -561,7 +1027,57 @@ final class LibraryTable: NSTableView {
         switch e.charactersIgnoringModifiers?.unicodeScalars.first.map({ Int($0.value) }) {
         case NSDeleteCharacter, NSDeleteFunctionKey: onDelete?()
         case NSCarriageReturnCharacter, NSEnterCharacter: onReturn?()
-        default: super.keyDown(with: e)
+        case 27:
+            guard let w = window?.parent ?? window, let p = (w.windowController as? PlayerWindowController)?.view else { super.keyDown(with: e); return }
+            w.makeFirstResponder(p); w.makeKey()
+        default: Library.shared.sendToPlayer(e)      // Space, the arrows and the rest work the video, not the list
+        }
+    }
+}
+
+/// A quiet selection: a rounded light wash, as the dark panel needs (the system's solid accent bar is too loud on it).
+final class LibraryRowView: NSTableRowView {
+    override func drawSelection(in dirtyRect: NSRect) {
+        NSColor.white.withAlphaComponent(isEmphasized ? 0.18 : 0.10).setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0, dy: 1), xRadius: 5, yRadius: 5).fill()
+    }
+    override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
+}
+
+/// Column titles drawn as small grey labels on the panel itself, with the sort arrow, in place of the system's grey band.
+final class LibraryHeaderCell: NSTableHeaderCell {
+    override func draw(withFrame f: NSRect, in v: NSView) { drawInterior(withFrame: f, in: v) }
+    override func drawInterior(withFrame f: NSRect, in v: NSView) {
+        let p = NSMutableParagraphStyle(); p.alignment = alignment; p.lineBreakMode = .byTruncatingTail
+        let s = NSAttributedString(string: stringValue, attributes: [.font: NSFont.systemFont(ofSize: 10, weight: .medium),
+                                                                     .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: p])
+        let h = s.size().height
+        s.draw(in: NSRect(x: f.minX + 6, y: f.midY - h / 2, width: f.width - 12, height: h))
+    }
+    override func drawSortIndicator(withFrame f: NSRect, in v: NSView, ascending: Bool, priority: Int) {
+        guard priority == 0, let img = NSImage(systemSymbolName: ascending ? "chevron.up" : "chevron.down", accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 8, weight: .bold).applying(.init(paletteColors: [.labelColor]))) else { return }
+        let w = NSAttributedString(string: stringValue, attributes: [.font: NSFont.systemFont(ofSize: 10, weight: .medium)]).size().width
+        let z = img.size
+        let x = alignment == .right ? f.maxX - 6 - w - z.width - 4 : min(f.minX + 6 + w + 4, f.maxX - z.width - 2)
+        img.draw(in: NSRect(x: x, y: f.midY - z.height / 2, width: z.width, height: z.height))
+    }
+}
+final class LibraryHeader: NSTableHeaderView {
+    override func draw(_ dirtyRect: NSRect) {
+        guard let t = tableView else { return }
+        for (i, col) in t.tableColumns.enumerated() where !col.isHidden {
+            let r = headerRect(ofColumn: i)
+            col.headerCell.draw(withFrame: r, in: self)
+            if let s = t.sortDescriptors.first, s.key == col.sortDescriptorPrototype?.key {
+                col.headerCell.drawSortIndicator(withFrame: r, in: self, ascending: s.ascending, priority: 0)
+            }
+        }
+        NSColor.white.withAlphaComponent(0.18).setFill()
+        NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
+        let shown = t.tableColumns.indices.filter { !t.tableColumns[$0].isHidden }
+        for i in shown.dropLast() {                       // where one title ends and a drag resizes
+            NSRect(x: headerRect(ofColumn: i).maxX - 0.5, y: 5, width: 1, height: bounds.height - 11).fill()
         }
     }
 }

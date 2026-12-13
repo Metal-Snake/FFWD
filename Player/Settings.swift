@@ -137,7 +137,7 @@ enum ShortcutAction: String, CaseIterable, Codable {
     /// Keyboard window size and picture zoom, as pinch does (owner 2026-12-12; the migration to version 11 adds them).
     var addedInZoom: Bool { [.zoomIn, .zoomOut, .zoomReset].contains(self) }
 
-    /// Window › Library (the migration to version 13 adds it).
+    /// View › Library (the migration to version 13 adds it).
     var addedInLibrary: Bool { self == .showLibrary }
 
     /// The commands of the audio recorder window.
@@ -327,7 +327,7 @@ final class Shortcuts {
                 for def in Shortcuts.defaults where (def.key == "q" || def.key == "w") && def.modifiers == 0
                     && !merged.contains(where: { $0.key == def.key && $0.modifiers == 0 }) { merged.append(def) }
             }
-            // Version 13: Window › Library, added once: on ⌘L where that is free, else with no key
+            // Version 13: View › Library, added once: on ⌘L where that is free, else with no key
             step(13) { merged in Shortcuts.addNewCommands(to: &merged) { $0.addedInLibrary } }
         } else {
             items = Shortcuts.defaults

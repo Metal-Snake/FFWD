@@ -138,7 +138,10 @@ enum MainMenu {
               ])
               add(view, rows(.pictureInPicture, .airPlay))
               dynamic(view, "Stream Quality") },
-            { add(view, rows(.toggleController, .pinControlBar, .togglePlaylist, .toggleInfo, .pinInfo))
+            { add(view, rows(.toggleController, .pinControlBar, .togglePlaylist, .toggleInfo, .pinInfo)) },
+            { add(view, rows(.showLibrary))
+              dynamic(view, "Library Options") },
+            {
               dynamic(view, "Subtitles")
               add(view, rows(.toggleSubtitles, .cycleSubtitles)) },
             { add(view, rows(.subtitleDelayEarlier, .subtitleDelayLater, .resetSubtitleDelay)) },
@@ -186,8 +189,6 @@ enum MainMenu {
         let win = submenu(main, L("Window"))
         win.addItem(withTitle: L("Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         win.addItem(withTitle: L("Zoom"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
-        win.addItem(.separator())
-        add(win, rows(.showLibrary))
         win.addItem(.separator())
         win.addItem(withTitle: L("Bring All to Front"), action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         NSApp.windowsMenu = win
@@ -279,6 +280,7 @@ extension ShortcutAction {
 extension AppDelegate: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        if menu.title == "Library Options" { Library.shared.fill(menu); return }
         if menu.title == "Open Recent" {
             let urls = NSDocumentController.shared.recentDocumentURLs
             if urls.isEmpty {
@@ -387,7 +389,7 @@ extension AppDelegate: NSMenuDelegate {
         case .newRecording: newRecording(start: false)
         case .checkForUpdates: MainActor.assumeIsolated { Updater.shared.checkNow() }
         case .openURL: openURLPrompt()
-        case .showLibrary: LibraryWindowController.shared.show()
+        case .showLibrary: Library.shared.toggle()
         default: break
         }
     }
@@ -395,7 +397,7 @@ extension AppDelegate: NSMenuDelegate {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         // keys without ⌘ only count in a player window (or with no window at all), never while typing in Settings
         if !item.keyEquivalent.isEmpty, !item.keyEquivalentModifierMask.contains(.command),
-           let w = NSApp.keyWindow, !(w.windowController is PlayerWindowController) { return false }
+           let w = NSApp.keyWindow, Library.typingNow || !(w.windowController is PlayerWindowController || Library.holdsNow(w)) { return false }
         if let c = item.representedObject as? Command, c.action == .openMostRecent { return !NSDocumentController.shared.recentDocumentURLs.isEmpty }
         return true
     }
