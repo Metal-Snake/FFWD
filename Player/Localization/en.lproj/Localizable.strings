@@ -16,6 +16,7 @@
 ", about %@ left" = ", about %@ left";
 "1 day" = "1 day";
 "1 type could not be changed (macOS declined, or no other app can open it)." = "1 type could not be changed (macOS declined, or no other app can open it).";
+"A few quick steps. Press → or Return to go on, ← to go back, Esc to close." = "A few quick steps. Press → or Return to go on, ← to go back, Esc to close.";
 "A folder opens as a playlist." = "A folder opens as a playlist.";
 "A video's own subtitles are its text tracks; files beside it are .srt, .vtt or .ass files next to it or in a Subs folder. ⇧C goes to the next subtitles, in this order." = "A video's own subtitles are its text tracks; files beside it are .srt, .vtt or .ass files next to it or in a Subs folder. ⇧C goes to the next subtitles, in this order.";
 "A-B Loop Off" = "A-B Loop Off";
@@ -223,7 +224,6 @@
 "Interlaced" = "Interlaced";
 "It hasn't been saved. Delete moves it to the Trash." = "It hasn't been saved. Delete moves it to the Trash.";
 "Keep downloads:" = "Keep downloads:";
-"Keep it in view" = "Keep it in view";
 "Keep only the selection (⌘T)" = "Keep only the selection (⌘T)";
 "Keep the Separate Window on Top" = "Keep the Separate Window on Top";
 "Kind" = "Kind";
@@ -321,6 +321,7 @@
 "Open dialog at launch: On" = "Open dialog at launch: On";
 "Open in FFWD" = "Open in FFWD";
 "Open in FFWD for Firefox: sends the playing video here, pauses it there, and FFWD carries on from the same moment." = "Open in FFWD for Firefox: sends the playing video here, pauses it there, and FFWD carries on from the same moment.";
+"Open or drop several files or a folder and they play in one window. L shows the list; Q and W go to the previous and next video. I shows details about the video, and ⇧I keeps them up." = "Open or drop several files or a folder and they play in one window. L shows the list; Q and W go to the previous and next video. I shows details about the video, and ⇧I keeps them up.";
 "Open the common video and audio files Flick opened (%d kinds) in FFWD? macOS asks you to confirm each kind. Other kinds can be set in Settings › General." = "Open the common video and audio files Flick opened (%d kinds) in FFWD? macOS asks you to confirm each kind. Other kinds can be set in Settings › General.";
 "Open with FFWD" = "Open with FFWD";
 "Open-Source Licenses" = "Open-Source Licenses";
@@ -363,6 +364,7 @@
 "Playlist" = "Playlist";
 "Playlist Hidden" = "Playlist Hidden";
 "Playlist Shown" = "Playlist Shown";
+"Playlist and info" = "Playlist and info";
 "Plays at 2× until the video is downloaded for faster speeds…" = "Plays at 2× until the video is downloaded for faster speeds…";
 "Position:" = "Position:";
 "Prefer:" = "Prefer:";
@@ -459,7 +461,6 @@
 "Set volume to 100%" = "Set volume to 100%";
 "Settings" = "Settings";
 "Settings…" = "Settings…";
-"Seven quick steps. Press → or Return to go on, ← to go back, Esc to close." = "Seven quick steps. Press → or Return to go on, ← to go back, Esc to close.";
 "Shortcut key" = "Shortcut key";
 "Shortcuts" = "Shortcuts";
 "Show All" = "Show All";
@@ -625,6 +626,7 @@
 "Yes" = "Yes";
 "You stopped at %@." = "You stopped at %@.";
 "YouTube and other web videos (through yt-dlp) stream at up to 2× while FFWD saves a copy in the background, then switch to the copy at the same moment. A saved video opens at once next time. Nothing is saved with under 3 GB free." = "YouTube and other web videos (through yt-dlp) stream at up to 2× while FFWD saves a copy in the background, then switch to the copy at the same moment. A saved video opens at once next time. Nothing is saved with under 3 GB free.";
+"Your Library" = "Your Library";
 "Your keys" = "Your keys";
 "Zoom" = "Zoom";
 "Zoom %d%%" = "Zoom %d%%";
@@ -635,4 +637,5 @@
 "yt-dlp couldn't find a video at this address" = "yt-dlp couldn't find a video at this address";
 "“%@” is already in that folder. Choose another name or folder." = "“%@” is already in that folder. Choose another name or folder.";
 "“%@” itself is unchanged. Without saving, the edits are lost." = "“%@” itself is unchanged. Without saving, the edits are lost.";
-"⌥P shrinks the player to a small window that stays above every app. ⌥A sends the video to an AirPlay screen. ⇧F switches between fit, fill and stretch." = "⌥P shrinks the player to a small window that stays above every app. ⌥A sends the video to an AirPlay screen. ⇧F switches between fit, fill and stretch.";
+"⌘L slides out a list of the videos and audio you come back to. Add files with + or by dropping them and search by name. FFWD remembers where you left off in each one." = "⌘L slides out a list of the videos and audio you come back to. Add files with + or by dropping them and search by name. FFWD remembers where you left off in each one.";
+"⌥P shrinks the player to a small window that stays above every app. Point at it for ✕ to return, or double-click it. ⌥A sends the video to an AirPlay screen." = "⌥P shrinks the player to a small window that stays above every app. Point at it for ✕ to return, or double-click it. ⌥A sends the video to an AirPlay screen.";

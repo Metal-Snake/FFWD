@@ -12,6 +12,7 @@
 "%g Second%@" = "%g s";
 "%g×" = "%g×";
 "1 type could not be changed (macOS declined, or no other app can open it)." = "Impossibile modificare 1 tipo (macOS ha rifiutato oppure nessun’altra app può aprirlo).";
+"A few quick steps. Press → or Return to go on, ← to go back, Esc to close." = "Pochi passaggi rapidi. Premi → o Invio per proseguire, ← per tornare indietro, Esc per chiudere.";
 "A folder opens as a playlist." = "Una cartella si apre come playlist.";
 "A video's own subtitles are its text tracks; files beside it are .srt, .vtt or .ass files next to it or in a Subs folder. ⇧C goes to the next subtitles, in this order." = "I sottotitoli del video sono le sue tracce di testo; i file accanto sono file .srt, .vtt o .ass vicini o in una cartella Subs. ⇧C passa ai sottotitoli successivi, in quest’ordine.";
 "A-B Loop Off" = "Ripetizione A-B disattivata";
@@ -145,7 +146,6 @@
 "Info Unpinned" = "Informazioni non più fissate";
 "Interlaced" = "Interlacciato";
 "It hasn't been saved. Delete moves it to the Trash." = "Non è stata salvata. «Elimina» la sposta nel Cestino.";
-"Keep it in view" = "Sempre in vista";
 "Keep only the selection (⌘T)" = "Mantieni solo la selezione (⌘T)";
 "Language" = "Lingua";
 "Larger Subtitles" = "Sottotitoli più grandi";
@@ -214,6 +214,7 @@
 "Open dialog at launch: Off" = "Finestra Apri all’avvio: disattivata";
 "Open dialog at launch: On" = "Finestra Apri all’avvio: attiva";
 "Open in FFWD" = "Apri in FFWD";
+"Open or drop several files or a folder and they play in one window. L shows the list; Q and W go to the previous and next video. I shows details about the video, and ⇧I keeps them up." = "Apri o trascina più file o una cartella: vengono riprodotti in un’unica finestra. L mostra l’elenco; Q e W passano al video precedente e al successivo. I mostra i dettagli del video e ⇧I li tiene in vista.";
 "Open the common video and audio files Flick opened (%d kinds) in FFWD? macOS asks you to confirm each kind. Other kinds can be set in Settings › General." = "Aprire in FFWD i file video e audio più comuni che apriva Flick (%d tipi)? macOS chiede di confermare ogni tipo. Gli altri tipi si impostano in Impostazioni › Generali.";
 "Open with FFWD" = "Apri con FFWD";
 "Open-Source Licenses" = "Licenze open source";
@@ -248,6 +249,7 @@
 "Playlist" = "Playlist";
 "Playlist Hidden" = "Playlist nascosta";
 "Playlist Shown" = "Playlist visibile";
+"Playlist and info" = "Playlist e informazioni";
 "Prefer:" = "Preferisci:";
 "Preferred Speed (%g×)" = "Velocità preferita (%g×)";
 "Press C to show them. FFWD finds subtitle files beside the video, or drop one on the picture to use it at once." = "Premi C per mostrarli. FFWD trova i file dei sottotitoli accanto al video, oppure trascinane uno sull’immagine per usarlo subito.";
@@ -308,7 +310,6 @@
 "Set volume to 100%" = "Imposta il volume al 100%";
 "Settings" = "Impostazioni";
 "Settings…" = "Impostazioni…";
-"Seven quick steps. Press → or Return to go on, ← to go back, Esc to close." = "Sette passaggi rapidi. Premi → o Return per continuare, ← per tornare indietro, Esc per chiudere.";
 "Shortcut key" = "Tasto di scelta rapida";
 "Shortcuts" = "Scorciatoie";
 "Show All" = "Mostra tutto";
@@ -409,10 +410,12 @@
 "Window" = "Finestra";
 "Windows Media" = "Windows Media";
 "Yes" = "Sì";
+"Your Library" = "La tua libreria";
 "Your keys" = "I tuoi tasti";
 "Zoom" = "Zoom";
 "https://example.com/video.mp4" = "https://example.com/video.mp4";
 "macOS hasn't answered yet. Look for a confirmation window, or try again." = "macOS non ha ancora risposto. Cerca una finestra di conferma o riprova.";
 "yt-dlp couldn't find a video at this address" = "yt-dlp non ha trovato alcun video a questo indirizzo";
 "“%@” is already in that folder. Choose another name or folder." = "“%@” è già presente in quella cartella. Scegli un altro nome o un’altra cartella.";
-"⌥P shrinks the player to a small window that stays above every app. ⌥A sends the video to an AirPlay screen. ⇧F switches between fit, fill and stretch." = "⌥P riduce il player a una piccola finestra che resta sopra tutte le app. ⌥A invia il video a uno schermo AirPlay. ⇧F passa tra adatta, riempi e allunga.";
+"⌘L slides out a list of the videos and audio you come back to. Add files with + or by dropping them and search by name. FFWD remembers where you left off in each one." = "⌘L fa scorrere fuori un elenco dei video e degli audio a cui torni. Aggiungi file con + o trascinandoli e cerca per nome. FFWD ricorda dove eri rimasto in ognuno.";
+"⌥P shrinks the player to a small window that stays above every app. Point at it for ✕ to return, or double-click it. ⌥A sends the video to an AirPlay screen." = "⌥P riduce il player a una piccola finestra che resta sopra tutte le app. Puntala e fai clic su ✕ per tornare, oppure fai doppio clic. ⌥A invia il video a uno schermo AirPlay.";

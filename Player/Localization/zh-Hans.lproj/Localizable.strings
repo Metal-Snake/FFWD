@@ -12,6 +12,7 @@
 "%g Second%@" = "%g 秒";
 "%g×" = "%g×";
 "1 type could not be changed (macOS declined, or no other app can open it)." = "无法更改 1 种类型（macOS 拒绝了更改，或没有其他 App 可以打开）。";
+"A few quick steps. Press → or Return to go on, ← to go back, Esc to close." = "几个简短步骤。按 → 或 Return 继续，按 ← 返回，按 Esc 关闭。";
 "A folder opens as a playlist." = "文件夹会作为播放列表打开。";
 "A video's own subtitles are its text tracks; files beside it are .srt, .vtt or .ass files next to it or in a Subs folder. ⇧C goes to the next subtitles, in this order." = "视频自带的字幕是其文字轨道；旁边的文件是同目录或 Subs 文件夹中的 .srt、.vtt 或 .ass 文件。⇧C 按此顺序切换到下一个字幕。";
 "A-B Loop Off" = "已关闭 A-B 循环";
@@ -145,7 +146,6 @@
 "Info Unpinned" = "信息已取消固定";
 "Interlaced" = "隔行扫描";
 "It hasn't been saved. Delete moves it to the Trash." = "尚未存储。“删除”会将其移到废纸篓。";
-"Keep it in view" = "始终可见";
 "Keep only the selection (⌘T)" = "仅保留所选部分（⌘T）";
 "Language" = "语言";
 "Larger Subtitles" = "放大字幕";
@@ -214,6 +214,7 @@
 "Open dialog at launch: Off" = "启动时的“打开”对话框：关";
 "Open dialog at launch: On" = "启动时的“打开”对话框：开";
 "Open in FFWD" = "在 FFWD 中打开";
+"Open or drop several files or a folder and they play in one window. L shows the list; Q and W go to the previous and next video. I shows details about the video, and ⇧I keeps them up." = "打开或拖入多个文件或一个文件夹，它们会在同一个窗口中播放。按 L 显示列表；按 Q 和 W 转到上一个和下一个视频。按 I 显示视频详情，按 ⇧I 让它保持显示。";
 "Open the common video and audio files Flick opened (%d kinds) in FFWD? macOS asks you to confirm each kind. Other kinds can be set in Settings › General." = "在 FFWD 中打开 Flick 曾打开的常见视频和音频文件（%d 种）吗？macOS 会要求逐一确认每种类型。其他类型可在“设置”›“通用”中设定。";
 "Open with FFWD" = "用 FFWD 打开";
 "Open-Source Licenses" = "开源许可证";
@@ -248,6 +249,7 @@
 "Playlist" = "播放列表";
 "Playlist Hidden" = "播放列表已隐藏";
 "Playlist Shown" = "播放列表已显示";
+"Playlist and info" = "播放列表与信息";
 "Prefer:" = "优先：";
 "Preferred Speed (%g×)" = "偏好速度 (%g×)";
 "Press C to show them. FFWD finds subtitle files beside the video, or drop one on the picture to use it at once." = "按 C 键显示字幕。FFWD 会在视频旁边查找字幕文件，也可以把字幕文件拖到画面上立即使用。";
@@ -308,7 +310,6 @@
 "Set volume to 100%" = "将音量设为 100%";
 "Settings" = "设置";
 "Settings…" = "设置…";
-"Seven quick steps. Press → or Return to go on, ← to go back, Esc to close." = "七个简短步骤。按 → 或 Return 继续，按 ← 返回，按 Esc 关闭。";
 "Shortcut key" = "快捷键";
 "Shortcuts" = "快捷键";
 "Show All" = "全部显示";
@@ -409,10 +410,12 @@
 "Window" = "窗口";
 "Windows Media" = "Windows Media";
 "Yes" = "是";
+"Your Library" = "你的资料库";
 "Your keys" = "你的按键";
 "Zoom" = "缩放";
 "https://example.com/video.mp4" = "https://example.com/video.mp4";
 "macOS hasn't answered yet. Look for a confirmation window, or try again." = "macOS 尚未响应。请查找确认窗口，或重试。";
 "yt-dlp couldn't find a video at this address" = "yt-dlp 在此地址未找到视频";
 "“%@” is already in that folder. Choose another name or folder." = "“%@”已在该文件夹中。请选择其他名称或文件夹。";
-"⌥P shrinks the player to a small window that stays above every app. ⌥A sends the video to an AirPlay screen. ⇧F switches between fit, fill and stretch." = "⌥P 将播放器缩成始终位于所有 App 之上的小窗口。⌥A 将视频发送到 AirPlay 屏幕。⇧F 在适合、填充和拉伸之间切换。";
+"⌘L slides out a list of the videos and audio you come back to. Add files with + or by dropping them and search by name. FFWD remembers where you left off in each one." = "⌘L 滑出一个你常回来看的视频和音频列表。用 + 或拖放添加文件，并按名称搜索。FFWD 会记住每个文件上次停下的位置。";
+"⌥P shrinks the player to a small window that stays above every app. Point at it for ✕ to return, or double-click it. ⌥A sends the video to an AirPlay screen." = "⌥P 将播放器缩成一个始终位于所有 App 之上的小窗口。将指针移到上面点按 ✕，或连按两下即可返回。⌥A 将视频发送到 AirPlay 屏幕。";

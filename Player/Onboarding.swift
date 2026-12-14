@@ -1,6 +1,6 @@
 import AppKit
 
-// The tour: seven short steps over the real player window. The window dims, the control a step is about is ringed
+// The tour: nine short steps over the real player window. The window dims, the control a step is about is ringed
 // and stays live underneath, and a card beside it says what it does. Shown once, the first time a video opens
 // (until it has been closed once); Help › Onboarding shows it again. → or Return goes on, ← back, Esc closes.
 
@@ -11,11 +11,13 @@ struct TourStep {
 
 final class Tour: NSView {
     static let steps: [TourStep] = [
-        TourStep(title: L("Welcome to FFWD"), text: L("Seven quick steps. Press → or Return to go on, ← to go back, Esc to close."), target: nil),
+        TourStep(title: L("Welcome to FFWD"), text: L("A few quick steps. Press → or Return to go on, ← to go back, Esc to close."), target: nil),
         TourStep(title: L("Seek anywhere"), text: L("Click or drag on the bar; a small picture shows where you'll land. ← and → skip 5 seconds, comma and full stop step one frame."), target: .seekBar),
         TourStep(title: L("Change speed while it plays"), text: L("Click the speed, or press [ and ]. Nothing pauses and voices keep their pitch. 1 to 4 jump to 1× to 4×."), target: .speed),
         TourStep(title: L("Subtitles"), text: L("Press C to show them. FFWD finds subtitle files beside the video, or drop one on the picture to use it at once."), target: .captions),
-        TourStep(title: L("Keep it in view"), text: L("⌥P shrinks the player to a small window that stays above every app. ⌥A sends the video to an AirPlay screen. ⇧F switches between fit, fill and stretch."), target: nil),
+        TourStep(title: L("Playlist and info"), text: L("Open or drop several files or a folder and they play in one window. L shows the list; Q and W go to the previous and next video. I shows details about the video, and ⇧I keeps them up."), target: nil),
+        TourStep(title: L("Picture in Picture"), text: L("⌥P shrinks the player to a small window that stays above every app. Point at it for ✕ to return, or double-click it. ⌥A sends the video to an AirPlay screen."), target: nil),
+        TourStep(title: L("Your Library"), text: L("⌘L slides out a list of the videos and audio you come back to. Add files with + or by dropping them and search by name. FFWD remembers where you left off in each one."), target: nil),
         TourStep(title: L("Your keys"), text: L("Every key can be changed in Settings (⌘,) under Shortcuts. Press ? at any time to see the whole list."), target: nil),
         TourStep(title: L("Record sound"), text: L("File › New Audio Recording (⇧⌘N) records the microphone, the Mac's sound or one app, or both as two tracks with a level each. Trim, split and save as M4A, MP3, Ogg or WAV."), target: nil),
     ]

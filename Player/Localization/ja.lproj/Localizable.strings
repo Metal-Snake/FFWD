@@ -12,6 +12,7 @@
 "%g Second%@" = "%g秒";
 "%g×" = "%g×";
 "1 type could not be changed (macOS declined, or no other app can open it)." = "1個の種類を変更できませんでした(macOSが拒否したか、開けるほかのAppがありません)。";
+"A few quick steps. Press → or Return to go on, ← to go back, Esc to close." = "短いステップをいくつか。→ または Return で次へ、← で戻る、Esc で閉じます。";
 "A folder opens as a playlist." = "フォルダはプレイリストとして開きます。";
 "A video's own subtitles are its text tracks; files beside it are .srt, .vtt or .ass files next to it or in a Subs folder. ⇧C goes to the next subtitles, in this order." = "ビデオ内の字幕はそのテキストトラックです。隣のファイルとは、横または Subs フォルダにある .srt、.vtt、.ass ファイルです。⇧C でこの順に次の字幕へ切り替えます。";
 "A-B Loop Off" = "A-Bリピートをオフにしました";
@@ -145,7 +146,6 @@
 "Info Unpinned" = "情報の固定を解除";
 "Interlaced" = "インターレース";
 "It hasn't been saved. Delete moves it to the Trash." = "保存されていません。「削除」するとゴミ箱に移動します。";
-"Keep it in view" = "いつも見える場所に";
 "Keep only the selection (⌘T)" = "選択範囲だけを残します(⌘T)";
 "Language" = "言語";
 "Larger Subtitles" = "字幕を大きく";
@@ -214,6 +214,7 @@
 "Open dialog at launch: Off" = "起動時の「開く」ダイアログ: オフ";
 "Open dialog at launch: On" = "起動時の「開く」ダイアログ: オン";
 "Open in FFWD" = "FFWD で開く";
+"Open or drop several files or a folder and they play in one window. L shows the list; Q and W go to the previous and next video. I shows details about the video, and ⇧I keeps them up." = "複数のファイルやフォルダを開くかドロップすると、1 つのウインドウで再生されます。L でリストを表示、Q と W で前後のビデオへ。I でビデオの詳細を表示、⇧I で表示したままにします。";
 "Open the common video and audio files Flick opened (%d kinds) in FFWD? macOS asks you to confirm each kind. Other kinds can be set in Settings › General." = "Flick が開いていた一般的なビデオとオーディオのファイル（%d 種類）を FFWD で開きますか？ 種類ごとに macOS が確認を求めます。その他の種類は「設定」›「一般」で設定できます。";
 "Open with FFWD" = "FFWDで開く";
 "Open-Source Licenses" = "オープンソースライセンス";
@@ -248,6 +249,7 @@
 "Playlist" = "プレイリスト";
 "Playlist Hidden" = "プレイリストを非表示";
 "Playlist Shown" = "プレイリストを表示";
+"Playlist and info" = "プレイリストと情報";
 "Prefer:" = "優先：";
 "Preferred Speed (%g×)" = "優先する速度 (%g×)";
 "Press C to show them. FFWD finds subtitle files beside the video, or drop one on the picture to use it at once." = "Cキーで表示します。FFWDはビデオと同じ場所にある字幕ファイルを探します。画面にドロップすればすぐに使えます。";
@@ -308,7 +310,6 @@
 "Set volume to 100%" = "音量を100%にする";
 "Settings" = "設定";
 "Settings…" = "設定…";
-"Seven quick steps. Press → or Return to go on, ← to go back, Esc to close." = "7 つの短いステップです。→ または Return で次へ、← で戻り、Esc で閉じます。";
 "Shortcut key" = "ショートカットキー";
 "Shortcuts" = "ショートカット";
 "Show All" = "すべてを表示";
@@ -409,10 +410,12 @@
 "Window" = "ウインドウ";
 "Windows Media" = "Windows Media";
 "Yes" = "はい";
+"Your Library" = "ライブラリ";
 "Your keys" = "あなたのキー";
 "Zoom" = "拡大/縮小";
 "https://example.com/video.mp4" = "https://example.com/video.mp4";
 "macOS hasn't answered yet. Look for a confirmation window, or try again." = "macOSからまだ応答がありません。確認ウインドウを探すか、もう一度お試しください。";
 "yt-dlp couldn't find a video at this address" = "yt-dlpはこのアドレスでビデオを見つけられませんでした";
 "“%@” is already in that folder. Choose another name or folder." = "“%@”はすでにそのフォルダにあります。別の名前またはフォルダを選んでください。";
-"⌥P shrinks the player to a small window that stays above every app. ⌥A sends the video to an AirPlay screen. ⇧F switches between fit, fill and stretch." = "⌥P でプレーヤーがすべてのアプリの手前に残る小さなウインドウになります。⌥A でビデオを AirPlay 画面に送ります。⇧F でフィット、フィル、引き伸ばしを切り替えます。";
+"⌘L slides out a list of the videos and audio you come back to. Add files with + or by dropping them and search by name. FFWD remembers where you left off in each one." = "⌘L で、何度も開くビデオやオーディオのリストがスライドして現れます。+ かドロップでファイルを追加し、名前で検索できます。FFWD はそれぞれの中断した位置を覚えています。";
+"⌥P shrinks the player to a small window that stays above every app. Point at it for ✕ to return, or double-click it. ⌥A sends the video to an AirPlay screen." = "⌥P でプレーヤーが小さなウインドウになり、すべてのアプリの手前に表示されます。ポインタを合わせて ✕ を押すか、ダブルクリックで元に戻ります。⌥A でビデオを AirPlay の画面に送ります。";

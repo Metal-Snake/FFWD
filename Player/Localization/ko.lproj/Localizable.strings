@@ -12,6 +12,7 @@
 "%g Second%@" = "%g초";
 "%g×" = "%g×";
 "1 type could not be changed (macOS declined, or no other app can open it)." = "1개 유형을 변경할 수 없습니다(macOS가 거부했거나 열 수 있는 다른 앱이 없습니다).";
+"A few quick steps. Press → or Return to go on, ← to go back, Esc to close." = "빠른 단계 몇 가지입니다. → 또는 Return으로 다음, ←로 이전, Esc로 닫습니다.";
 "A folder opens as a playlist." = "폴더는 재생 목록으로 열립니다.";
 "A video's own subtitles are its text tracks; files beside it are .srt, .vtt or .ass files next to it or in a Subs folder. ⇧C goes to the next subtitles, in this order." = "동영상 자체 자막은 텍스트 트랙이며, 옆의 파일은 같은 위치나 Subs 폴더에 있는 .srt, .vtt, .ass 파일입니다. ⇧C는 이 순서로 다음 자막으로 바꿉니다.";
 "A-B Loop Off" = "A-B 반복 해제됨";
@@ -145,7 +146,6 @@
 "Info Unpinned" = "정보 고정 해제됨";
 "Interlaced" = "인터레이스";
 "It hasn't been saved. Delete moves it to the Trash." = "저장되지 않았습니다. ‘삭제’를 누르면 휴지통으로 이동합니다.";
-"Keep it in view" = "항상 보이게";
 "Keep only the selection (⌘T)" = "선택 영역만 남깁니다(⌘T)";
 "Language" = "언어";
 "Larger Subtitles" = "자막 크게";
@@ -214,6 +214,7 @@
 "Open dialog at launch: Off" = "시작 시 열기 대화상자: 끔";
 "Open dialog at launch: On" = "시작 시 열기 대화상자: 켬";
 "Open in FFWD" = "FFWD에서 열기";
+"Open or drop several files or a folder and they play in one window. L shows the list; Q and W go to the previous and next video. I shows details about the video, and ⇧I keeps them up." = "여러 파일이나 폴더를 열거나 끌어다 놓으면 한 윈도우에서 재생됩니다. L은 목록을 보여 주고, Q와 W는 이전·다음 비디오로 갑니다. I는 비디오 정보를 보여 주고, ⇧I는 계속 띄워 둡니다.";
 "Open the common video and audio files Flick opened (%d kinds) in FFWD? macOS asks you to confirm each kind. Other kinds can be set in Settings › General." = "Flick이 열던 일반적인 비디오 및 오디오 파일(%d가지)을 FFWD에서 열까요? macOS가 종류마다 확인을 요청합니다. 다른 종류는 설정 › 일반에서 지정할 수 있습니다.";
 "Open with FFWD" = "FFWD로 열기";
 "Open-Source Licenses" = "오픈 소스 라이선스";
@@ -248,6 +249,7 @@
 "Playlist" = "재생 목록";
 "Playlist Hidden" = "재생 목록 가림";
 "Playlist Shown" = "재생 목록 표시";
+"Playlist and info" = "재생 목록과 정보";
 "Prefer:" = "우선:";
 "Preferred Speed (%g×)" = "선호 속도 (%g×)";
 "Press C to show them. FFWD finds subtitle files beside the video, or drop one on the picture to use it at once." = "C 키를 눌러 표시하세요. FFWD은 비디오 옆에 있는 자막 파일을 찾으며, 화면에 파일을 끌어다 놓으면 바로 사용할 수 있습니다.";
@@ -308,7 +310,6 @@
 "Set volume to 100%" = "음량을 100%로 설정";
 "Settings" = "설정";
 "Settings…" = "설정…";
-"Seven quick steps. Press → or Return to go on, ← to go back, Esc to close." = "빠른 일곱 단계입니다. → 또는 Return으로 다음, ←로 이전, Esc로 닫습니다.";
 "Shortcut key" = "단축키";
 "Shortcuts" = "단축키";
 "Show All" = "모두 보기";
@@ -409,10 +410,12 @@
 "Window" = "윈도우";
 "Windows Media" = "Windows Media";
 "Yes" = "예";
+"Your Library" = "나의 보관함";
 "Your keys" = "내 키";
 "Zoom" = "확대/축소";
 "https://example.com/video.mp4" = "https://example.com/video.mp4";
 "macOS hasn't answered yet. Look for a confirmation window, or try again." = "macOS가 아직 응답하지 않았습니다. 확인 윈도우를 찾거나 다시 시도하세요.";
 "yt-dlp couldn't find a video at this address" = "yt-dlp가 이 주소에서 비디오를 찾을 수 없었습니다";
 "“%@” is already in that folder. Choose another name or folder." = "“%@” 항목이 이미 해당 폴더에 있습니다. 다른 이름이나 폴더를 선택하세요.";
-"⌥P shrinks the player to a small window that stays above every app. ⌥A sends the video to an AirPlay screen. ⇧F switches between fit, fill and stretch." = "⌥P는 플레이어를 모든 앱 위에 머무는 작은 윈도우로 줄입니다. ⌥A는 비디오를 AirPlay 화면으로 보냅니다. ⇧F는 맞춤, 채움, 늘이기를 전환합니다.";
+"⌘L slides out a list of the videos and audio you come back to. Add files with + or by dropping them and search by name. FFWD remembers where you left off in each one." = "⌘L은 자주 다시 보는 비디오와 오디오 목록을 밀어서 보여 줍니다. +나 끌어다 놓기로 파일을 추가하고 이름으로 검색하세요. FFWD는 각 파일을 어디까지 봤는지 기억합니다.";
+"⌥P shrinks the player to a small window that stays above every app. Point at it for ✕ to return, or double-click it. ⌥A sends the video to an AirPlay screen." = "⌥P는 플레이어를 모든 앱 위에 떠 있는 작은 윈도우로 줄입니다. 포인터를 올려 ✕를 누르거나 이중 클릭하면 돌아옵니다. ⌥A는 비디오를 AirPlay 화면으로 보냅니다.";
