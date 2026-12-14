@@ -343,7 +343,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         }
         v.pointerOverOverlay = { [weak self] in
             guard let self, let w = self.window else { return false }
-            if Library.shared.ownsKeys(in: w) { return true }           // typing in the Library's search: it stays up
+            if Library.made, Library.shared.ownsKeys(in: w) { return true }           // typing in the Library's search: it stays up
             let at = self.host.convert(w.mouseLocationOutsideOfEventStream, from: nil)
             return [self.list, self.host.library].compactMap({ $0 }).contains { !$0.isHidden && $0.alphaValue > 0 && $0.frame.contains(at) }
         }
@@ -476,7 +476,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             host.needsLayout = true
             updateMenuKeys()
             view.note(L("Picture in Picture Off"))
-            Library.shared.pipChanged()
+            if Library.made { Library.shared.pipChanged() }
             return
         }
         guard !w.styleMask.contains(.fullScreen) else { view.note(L("Leave full screen to use Picture in Picture")); return }
@@ -500,7 +500,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         host.needsLayout = true
         updateMenuKeys()
         view.note(L("Picture in Picture"))
-        Library.shared.pipChanged()
+        if Library.made { Library.shared.pipChanged() }
     }
     func togglePiPLock() {
         guard inPiP else { return }
@@ -1563,7 +1563,19 @@ final class PlayerView: NSView {
 
     /// Start the UI clock if it has stopped (playing began, the controls came back, a seek, a setting changed).
     private var inTick = false
-    private func wakeClock() { if !inTick, clock?.isValid != true { tick() } }
+    /// A paused clock ticks slowly, so a change made while paused (a seek, a step, a speed or caption change) restarts it: it
+    /// ticks at once, and stays fast for a second so a seek that lands late is still painted promptly.
+    private var fastUntil = 0.0
+    private func wakeClock() {
+        guard !inTick else { return }
+        fastUntil = CACurrentMediaTime() + 1
+        if let c = clock, c.isValid {
+            // playing, the pending tick is soon enough (as before); paused, it may be a slow one, and the change must show now
+            guard backend?.isPlaying != true, c.fireDate.timeIntervalSinceNow > 0.04 else { return }
+            c.invalidate()
+        }
+        tick()
+    }
 
     /// UI clock. 30 Hz only while something on screen moves with it (visible controls, captions);
     /// otherwise 4 Hz, with timer tolerance so macOS can coalesce wakeups. Saves energy during playback.
@@ -1587,7 +1599,9 @@ final class PlayerView: NSView {
                 }
             }
         }
-        let fast = controls.alphaValue > 0 || !captionOverlay.isHidden || abB != nil
+        // paused, nothing moves with the clock (a change calls `wakeClock`), so the fast rate needs playback, a drag or a recent change
+        let busy = backend?.isPlaying == true || dragging || ffDrag != nil || (target != nil && !trimmed) || CACurrentMediaTime() < fastUntil
+        let fast = busy && (controls.alphaValue > 0 || !captionOverlay.isHidden || abB != nil)
         // paused, with the controls gone and nothing to follow: the clock stops (`wakeClock` starts it again)
         if controls.alphaValue == 0, abB == nil, backend != nil, backend?.isPlaying != true, target == nil || trimmed { clock = nil; return }      // a caption on screen needs no clock while paused: only a seek, a choice or a delay changes it, and each paints it itself
         let interval = fast ? 1.0 / 30 : 0.25
@@ -1885,7 +1899,7 @@ final class PlayerView: NSView {
 
     private func stepFrame(_ n: Int) {
         guard pendingURL == nil else { return }
-        if index == nil, let ff = backend as? FFPlayback { ff.step(n); return }
+        if index == nil, let ff = backend as? FFPlayback { ff.step(n); wakeClock(); return }      // the step lands later: the clock stays fast a moment
         guard let d = currentFrame, let index else { return }
         seek(toFrame: index.step(d, by: n), settleAfter: 0.4)
     }
@@ -3401,6 +3415,7 @@ final class ControlBar: NSView {
     let scrubber = Scrubber()
     private let play = NSButton()
     private let timeLabel = NSTextField(labelWithString: "0:00")
+    private var shownSec = -1, shownRemaining = false      // what setTime last formatted
     private let durLabel = PressLabel(labelWithString: "0:00")
     private let rateButton = DragButton()
     private let muteButton = NSButton()
@@ -3660,11 +3675,15 @@ final class ControlBar: NSView {
 
     func setTime(_ t: Double, playing: Bool) {
         time = t
-        let label = Self.fmt(t)
-        if timeLabel.stringValue != label {          // only when the second changes
-            timeLabel.stringValue = label
-            scrubber.timeText = String(format: L("%@ of %@"), label, Self.fmt(duration))
-            if showRemaining { refreshDuration() }
+        let sec = t.isFinite ? Int(t) : -2, mode = showRemaining      // the text changes only with the whole second (or the mode): no formatting between
+        if sec != shownSec || mode != shownRemaining {
+            shownSec = sec; shownRemaining = mode
+            let label = Self.fmt(t)
+            if timeLabel.stringValue != label {          // only when the second changes
+                timeLabel.stringValue = label
+                scrubber.timeText = String(format: L("%@ of %@"), label, Self.fmt(duration))
+                if showRemaining { refreshDuration() }
+            }
         }
         scrubber.progress = duration > 0 ? t / duration : 0
         let name = playing ? "pause.fill" : "play.fill"
@@ -3793,8 +3812,11 @@ final class Scrubber: NSView {
     var onOptionClick: (() -> Void)?
     /// An audio file's loudness figures, evenly spaced over `waveLength` of them for the whole file (those not read yet draw
     /// as a thin line): the bar is drawn as this waveform, the played part in `accent`. nil: the plain bar.
-    var wave: [Float]? { didSet { needsDisplay = true } }
-    var waveLength = 0
+    var wave: [Float]? { didSet { barKey = nil; needsDisplay = true } }
+    var waveLength = 0 { didSet { barKey = nil } }
+    /// The bar heights worked out for the figures: kept until the figures, the size or the contrast setting change, so a hover redraw scans nothing.
+    private var barTalls: [CGFloat] = []
+    private var barKey: [CGFloat]?
     private var pressed = false, optionPress = false
     var timeText = "0:00"                     // spoken value, e.g. "1:23 of 16:10"
     var progress: Double = 0 {
@@ -3862,15 +3884,23 @@ final class Scrubber: NSView {
             let left: CGFloat = 6, width = bounds.width - 12, n = max(1, Int(width / 3)), room = bounds.height - 4, mid = bounds.midY
             let playedTo = Int((Double(n) * progress).rounded())
             let rest = NSColor(white: 1, alpha: contrast ? 0.55 : 0.3)
-            for i in 0..<n {
-                let a = i * waveLength / n, b = max(a + 1, (i + 1) * waveLength / n)
-                var v: Float = -1
-                if a < wave.count { for k in a..<min(b, wave.count) { v = max(v, wave[k]) } }
-                let tall = v < 0 ? 1.5 : max(2, CGFloat(pow(Double(v), 0.6)) * room)
-                let col = rtl ? n - 1 - i : i
-                (i < playedTo ? accent : rest).setFill()
-                NSBezierPath(roundedRect: NSRect(x: left + CGFloat(col) * 3, y: mid - tall / 2, width: 2, height: tall), xRadius: 1, yRadius: 1).fill()
+            let key: [CGFloat] = [CGFloat(wave.count), CGFloat(waveLength), bounds.width, bounds.height, contrast ? 1 : 0]
+            if barKey != key {
+                barKey = key
+                barTalls = (0..<n).map { i in
+                    let a = i * waveLength / n, b = max(a + 1, (i + 1) * waveLength / n)
+                    var v: Float = -1
+                    if a < wave.count { for k in a..<min(b, wave.count) { v = max(v, wave[k]) } }
+                    return v < 0 ? 1.5 : max(2, CGFloat(pow(Double(v), 0.6)) * room)
+                }
             }
+            let played = NSBezierPath(), unplayed = NSBezierPath()            // two fills, not one per bar
+            for i in 0..<n {
+                let tall = barTalls[i], col = rtl ? n - 1 - i : i
+                (i < playedTo ? played : unplayed).append(NSBezierPath(roundedRect: NSRect(x: left + CGFloat(col) * 3, y: mid - tall / 2, width: 2, height: tall), xRadius: 1, yRadius: 1))
+            }
+            rest.setFill(); unplayed.fill()
+            accent.setFill(); played.fill()
             if !marks.isEmpty { NSColor(white: 0, alpha: 0.7).setFill(); for m in marks { NSRect(x: x(at: m) - 1, y: 2, width: 2, height: room).fill() } }
             if hover != nil { accent.setFill(); NSRect(x: x(at: progress) - 1, y: 1, width: 2, height: bounds.height - 2).fill() }
             drawLoopMarks(barHeight: bounds.height / 3)     // the waveform is the bar here: its full height

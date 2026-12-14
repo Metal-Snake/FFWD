@@ -108,11 +108,22 @@ final class ConvertJob {
     func start(progress: @escaping (Double) -> Void, done: @escaping (Error?) -> Void) {
         var all = Self.running.value; all.append(self); Self.running.value = all
         TempFiles.note(temp)
+        // the encoder reports for every frame: the window hears of a rise of 0.2 % or a tenth of a second, and always of the end
+        let gate = NSLock(), last = Locked((p: -1.0, t: 0.0))
+        let report: (Double) -> Void = { p in
+            let now = ProcessInfo.processInfo.systemUptime
+            let send: Bool = gate.withLock {
+                let l = last.value
+                guard p >= 1 || p - l.p >= 0.002 || now - l.t >= 0.1 else { return false }
+                last.value = (p, now); return true
+            }
+            if send { DispatchQueue.main.async { progress(p) } }
+        }
         Task.detached(priority: .userInitiated) { [self] in
             var failure: Error?
             do {
-                if options.kind == .handBrake { try await runHandBrake { p in DispatchQueue.main.async { progress(p) } } }
-                else { try await runFast { p in DispatchQueue.main.async { progress(p) } } }
+                if options.kind == .handBrake { try await runHandBrake(report) }
+                else { try await runFast(report) }
                 if lock.withLock({ if stop { return true }; placing = true; return false }) { throw Failure.cancelled }   // from here quitting leaves the file alone
                 let fm = FileManager.default
                 if fm.fileExists(atPath: destination.path) { _ = try fm.replaceItemAt(destination, withItemAt: temp) } else { try fm.moveItem(at: temp, to: destination) }

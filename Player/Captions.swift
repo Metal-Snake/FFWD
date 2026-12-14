@@ -234,7 +234,8 @@ enum SubtitlePosition {
     static let key = "subtitleHeight", standard: CGFloat = 8
     static var percent: CGFloat {
         get { UserDefaults.standard.object(forKey: key) == nil ? standard : min(30, max(0, CGFloat(UserDefaults.standard.double(forKey: key)))) }
-        set { UserDefaults.standard.set(Double(newValue), forKey: key); NotificationCenter.default.post(name: SubtitleSize.changed, object: nil) }
+        set { guard abs(newValue - percent) > 0.001 else { return }   // same value: nothing to store or restyle
+              UserDefaults.standard.set(Double(newValue), forKey: key); NotificationCenter.default.post(name: SubtitleSize.changed, object: nil) }
     }
     /// Points from the bottom edge to the text, in a player this tall.
     static func lift(in height: CGFloat) -> CGFloat {

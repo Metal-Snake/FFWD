@@ -625,10 +625,13 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     /// other columns alone are wider than the panel does it scroll. Each place keeps its own widths (`columnsName`).
     private var barTop: NSLayoutConstraint?              // extra space above the header row
     private var fitting = false
+    private var fitWidth: CGFloat = 0                    // the clip width the columns were last fitted for
     private func fitColumns() {
+        if !fitting { fitWidth = 0 }                     // a fit that is skipped below leaves the next width change to redo it
         guard !fitting, let clip = table.enclosingScrollView?.contentView, clip.bounds.width > 50,
               let name = table.tableColumn(withIdentifier: .init("name")), !name.isHidden else { return }
         fitting = true; defer { fitting = false }
+        fitWidth = clip.bounds.width
         // no column wider than its longest entry (owner, same day: the rest was empty space); a narrower one the user set stays
         let gap = table.intercellSpacing.width
         var others: CGFloat = 0
@@ -657,7 +660,10 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         }
         fitColumns()
     }
-    @objc private func clipChanged(_ n: Notification) { fitColumns() }
+    @objc private func clipChanged(_ n: Notification) {
+        guard table.enclosingScrollView?.contentView.bounds.width != fitWidth else { return }   // height-only changes and repeats: the fit would come out the same
+        fitColumns()
+    }
 
     /// Kept on top (its own window only): above FFWD's windows, and a full-screen player, while FFWD is the active app,
     /// a normal window otherwise; with a player in Picture in Picture it floats over every app and Space along with it.
@@ -689,7 +695,17 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     }
 
     private var keepFile = false                       // Library.json is unreadable and could not be moved away: not written
+    private var saveDirty = false, saveWork: DispatchWorkItem?   // a coalesced save waiting (probing writes durations one by one)
+    /// A save that can wait: at most one write every 2 s while durations come in. `flush` and the end of the probes write what is waiting.
+    private func saveSoon() {
+        saveDirty = true
+        guard saveWork == nil else { return }
+        let w = DispatchWorkItem { [weak self] in self?.saveWork = nil; if self?.saveDirty == true { self?.save() } }
+        saveWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: w)
+    }
     private func save() {
+        saveDirty = false; saveWork?.cancel(); saveWork = nil
         guard !keepFile else { return }
         let f = Self.file, snapshot = items
         Self.disk.async {
@@ -704,6 +720,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     func flush() {
         let waiting = adding; adding = []
         for (_, urls) in waiting { apply(Self.items(in: urls)) }
+        if saveDirty { save() }                       // durations still waiting for their coalesced write
         Self.disk.sync {}
     }
     private static let addQ = DispatchQueue(label: "ffwd.library.add", qos: .userInitiated)   // not `scan`: a refresh stuck on a dead volume must not hold up an add
@@ -776,17 +793,18 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         let selected = Set(table.selectedRowIndexes.compactMap { shown.indices.contains($0) && items.indices.contains(shown[$0]) ? items[shown[$0]].path : nil })   // `shown` can be stale after the list changed
         let q = search.stringValue.trimmingCharacters(in: .whitespaces)
         var idx = Array(items.indices)
-        if !q.isEmpty { idx = idx.filter { items[$0].url.lastPathComponent.localizedCaseInsensitiveContains(q) } }
+        if !q.isEmpty { idx = idx.filter { (items[$0].path as NSString).lastPathComponent.localizedCaseInsensitiveContains(q) } }   // the name from the path string: no URL, no stat
         if let s = table.sortDescriptors.first, let key = s.key {
+            // text sort keys made once per reload, not twice per comparison
+            let words: [String] = key == "kind" ? items.map(kind) : key == "path" || !["duration", "position", "added"].contains(key) ? items.map { key == "path" ? $0.path : ($0.path as NSString).lastPathComponent } : []
             func less(_ a: Int, _ b: Int) -> Bool {
                 let x = items[a], y = items[b]
                 switch key {
-                case "path": return x.path.localizedStandardCompare(y.path) == .orderedAscending
-                case "kind": return kind(x).localizedStandardCompare(kind(y)) == .orderedAscending
+                case "path", "kind": return words[a].localizedStandardCompare(words[b]) == .orderedAscending
                 case "duration": return (x.duration ?? 0) < (y.duration ?? 0)
                 case "position": return (places[x.path] ?? 0) < (places[y.path] ?? 0)
                 case "added": return x.added < y.added
-                default: return x.url.lastPathComponent.localizedStandardCompare(y.url.lastPathComponent) == .orderedAscending
+                default: return words[a].localizedStandardCompare(words[b]) == .orderedAscending
                 }
             }
             idx.sort { s.ascending ? less($0, $1) : less($1, $0) }
@@ -799,7 +817,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
 
     private var kinds: [String: String] = [:]
     private func kind(_ i: Item) -> String {
-        let ext = i.url.pathExtension.lowercased()
+        let ext = (i.path as NSString).pathExtension.lowercased()
         if let k = kinds[ext] { return k }
         let k = UTType(filenameExtension: ext)?.localizedDescription ?? ext.uppercased()
         kinds[ext] = k
@@ -808,7 +826,8 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
 
     /// Each duration once, one file at a time in the background (AVFoundation where it plays the file, else libavformat).
     private func probeDurations() {
-        guard !probing, let i = items.firstIndex(where: { $0.duration == nil && !noProbe.contains($0.path) }) else { return }
+        guard !probing else { return }
+        guard let i = items.firstIndex(where: { $0.duration == nil && !noProbe.contains($0.path) }) else { if saveDirty { save() }; return }   // the run is over: write once
         probing = true
         let url = items[i].url, path = items[i].path
         Task { @MainActor [weak self] in
@@ -817,7 +836,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
             self.probing = false
             if d == nil { self.noProbe.insert(path) }          // an unmounted drive or a file still arriving is not "couldn't tell"
             else if let j = self.items.firstIndex(where: { $0.path == path && $0.duration == nil }) {
-                self.items[j].duration = d; self.save()
+                self.items[j].duration = d; self.saveSoon()
                 if let r = self.shown.firstIndex(of: j) { self.table.reloadData(forRowIndexes: IndexSet(integer: r), columnIndexes: IndexSet(self.table.tableColumns.indices)) }
             }
             self.probeDurations()
@@ -891,10 +910,16 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) { refresh() }
 
     // dragging files in from Finder, and rows out to other apps
+    private var dropSeq = -1, dropOK = false          // the verdict for the drag with this sequence number
     func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation op: NSTableView.DropOperation) -> NSDragOperation {
         guard info.draggingSource as? NSTableView !== table else { return [] }
-        let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-        guard urls.contains(where: { !Playlist.droppable([$0]).isEmpty }) else { return [] }   // pictures, text, subtitle files: no drop (stops at the first usable file)
+        let n = info.draggingSequenceNumber
+        if dropSeq != n {                              // one look at the pasteboard per drag, not per mouse move
+            let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+            dropOK = urls.contains(where: { !Playlist.droppable([$0]).isEmpty })   // pictures, text, subtitle files: no drop (stops at the first usable file)
+            if dropOK { dropSeq = n }                  // only a yes is kept: files still arriving are looked at again
+        }
+        guard dropOK else { return [] }
         tableView.setDropRow(-1, dropOperation: .on)                                   // the whole list: new files go at the end
         return .copy
     }

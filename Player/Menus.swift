@@ -286,6 +286,8 @@ extension AppDelegate {
     @objc func editPicturePresets(_ sender: Any?) { SettingsWindowController.shared.showWindow(nil); SettingsWindowController.shared.select(tab: 4) }
 }
 extension AppDelegate: NSMenuDelegate {
+    /// Every menu this delegate fills (Open Recent, Picture, Sound Output, Subtitles ...) holds no key equivalents, so a key press need not rebuild them.
+    func menuHasKeyEquivalent(_ menu: NSMenu, for event: NSEvent, target: AutoreleasingUnsafeMutablePointer<AnyObject?>?, action: UnsafeMutablePointer<Selector?>?) -> Bool { false }
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         if menu.title == "Library Options" { Library.shared.fill(menu); return }
