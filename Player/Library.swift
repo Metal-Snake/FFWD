@@ -938,7 +938,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         case .resume: go(at: t); return
         case .ask: break
         }
-        guard let w = panel.window else { go(at: t); return }
+        guard let w = sheetHost else { go(at: t); return }
         let a = NSAlert()
         a.messageText = String(format: L("Resume “%@”?"), url.lastPathComponent)
         a.informativeText = String(format: L("You stopped at %@."), ControlBar.fmt(t))
