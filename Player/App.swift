@@ -133,10 +133,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var d: ObjCBool = false
         return FileManager.default.fileExists(atPath: u.path, isDirectory: &d) && d.boolValue
     }
-    /// Closing the last window quits, unless the Library is open: it stays, in its own window (owner, 2026-12-14). AppKit does
-    /// not count the Library's panel as a window, hence the check. (Before the first window, at launch, nothing has closed
-    /// yet, so this isn't asked.)
-    func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { openedAny && !(Library.made && Library.shared.isOpen) }
+    /// Closing the last window never quits (owner, 2026-12-14): FFWD stays in the Dock and the menu bar, holding nothing
+    /// (`Bench/lastwindowtest` measures CPU and memory then). A click on its Dock icon puts up the blank player.
+    func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { false }
+    func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag, windows.isEmpty, !(Library.made && Library.shared.isOpen && !Library.shared.waiting) { blankPlayer().window?.makeKeyAndOrderFront(nil) }
+        return true
+    }
     func applicationWillTerminate(_ n: Notification) {
         ConvertJob.cancelAll()                              // no encoder outlives FFWD, no half file is left
         Diagnostics.quitting()
@@ -1595,7 +1598,7 @@ final class PlayerView: NSView {
     /// ticks at once, and stays fast for a second so a seek that lands late is still painted promptly.
     private var fastUntil = 0.0
     private func wakeClock() {
-        guard !inTick else { return }
+        guard !inTick, !tornDown else { return }
         fastUntil = CACurrentMediaTime() + 1
         if let c = clock, c.isValid {
             // playing, the pending tick is soon enough (as before); paused, it may be a slow one, and the change must show now
@@ -1608,6 +1611,7 @@ final class PlayerView: NSView {
     /// UI clock. 30 Hz only while something on screen moves with it (visible controls, captions);
     /// otherwise 4 Hz, with timer tolerance so macOS can coalesce wakeups. Saves energy during playback.
     private func tick() {
+        guard !tornDown else { clock = nil; return }          // a closed player never wakes again
         inTick = true; defer { inTick = false }
         applyVideoFit()                                       // a native player that woke from its suspend has a fresh layer
         // a web video has no size when it opens: taken once the stream says it, so Rotate and Aspect Ratio are not left dimmed
@@ -1702,9 +1706,15 @@ final class PlayerView: NSView {
         infoTask?.cancel()
         engine?.stop()
         (previewSource as? AudioPeaks)?.stop(); videoPeaks?.stop()
-        clock?.invalidate()
+        clock?.invalidate(); clock = nil
         backend?.teardown()
         if let p = inheritedPlayer { inheritedPlayer = nil; p.replaceCurrentItem(with: nil) }   // chosen while paused and never played
+        // a closed player holds nothing (owner, 2026-12-14: no memory, CPU or GPU with every window closed). AppKit may keep the
+        // emptied view a while (the window's first responder, its key-view table), so let go of the file, decoders and pictures now.
+        backend = nil; engine = nil; index = nil; mkv = nil; previewSource = nil; videoPeaks = nil; screenshotAsset = nil
+        scrubLayer.sampleBufferRenderer.flush(removingDisplayedImage: true)
+        videoHost.sublayers?.forEach { $0.removeFromSuperlayer() }
+        soundArt.contents = nil
     }
 
     /// Runs on VideoToolbox's output thread: put the picture straight on the display layer.

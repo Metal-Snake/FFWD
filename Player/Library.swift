@@ -415,13 +415,22 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     }
     @objc private func windowClosing(_ n: Notification) {
         guard let w = n.object as? NSWindow else { return }
-        if w === floatingMade, isOpen, dockedIn == nil {   // its own close button
-            isOpen = false
-            // the last window: FFWD quits, as it does when the blank player closes last (a panel may not count as a window for AppKit)
-            DispatchQueue.main.async { if ((NSApp.delegate as? AppDelegate)?.windows ?? []).isEmpty, !NSApp.windows.contains(where: { $0.isVisible && $0 !== w }) { NSApp.terminate(nil) } }
+        if w === floatingMade, isOpen, dockedIn == nil { isOpen = false; return }   // its own close button
+        guard isOpen, w === dockedIn?.window else { return }
+        // no other player to go to: straight into its own window where it is on screen now, so it never vanishes
+        // (owner, 2026-12-14: it was gone for half a second, then came back)
+        let others = ((NSApp.delegate as? AppDelegate)?.windows ?? []).contains { $0.window !== w && $0.window?.isVisible == true && !$0.inPiP }
+        if !others, let pw = panel.window {
+            let onScreen = pw.convertToScreen(panel.convert(panel.bounds, to: nil))
+            if inside { dockedIn?.dockLibrary(nil, at: place, animated: false) }
+            hideDrawer(animated: false); inside = false; dockedIn = nil
+            style(docked: false); barTop?.constant = 0
+            if let c = floating.contentView { seat(in: c) }
+            floating.setFrame(floating.frameRect(forContentRect: onScreen), display: true)
+            applyOnTop()
+            floating.orderFront(nil)
             return
         }
-        guard isOpen, w === dockedIn?.window else { return }
         if inside { dockedIn?.dockLibrary(nil, at: place, animated: false) }     // out of the closing window's view
         hideDrawer(animated: false); inside = false; dockedIn = nil
         // into another player window, else its own window: closing the last player leaves the Library open (owner, 2026-12-14)
@@ -435,7 +444,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     }
     /// Open, but with no player window to sit beside (its only one closed or went into Picture in Picture): nothing is
     /// shown, no window of its own appears unasked, and it comes back with the next player window. ⌘L then shows it.
-    private var waiting = false
+    private(set) var waiting = false
     private func settleOrWait() {
         guard isOpen else { return }
         if place == .window || playerWindow(dockable: true) != nil { waiting = false; settle(fallback: place == .window) } else { waiting = true }

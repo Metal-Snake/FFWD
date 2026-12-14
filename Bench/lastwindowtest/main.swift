@@ -15,13 +15,30 @@ let d = AppDelegate()
 app.delegate = d          // the player and the Library find the other players through it, as in the app
 func players() -> [PlayerWindowController] { d.windows }
 
-// 1. one video, closed, no Library: no player left, and FFWD quits (owner, 2026-12-14: with the Library closed, quit)
-d.open([clip]); spin(2)
-check(players().count == 1 && players().first?.isEmpty == false, "a video opens in one window")
-check(players().first?.closeVideo() == false, "⌘W on the only video closes its window")
-players().first?.window?.close(); spin(0.5)
+// what the process holds: CPU, wakeups, footprint (proc_pid_rusage)
+func usage() -> rusage_info_v4 { var r = rusage_info_v4(); _ = withUnsafeMutablePointer(to: &r) { $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) } }; return r }
+func idle(_ label: String, _ seconds: Double = 10) {
+    let a = usage(), t0 = Date()
+    RunLoop.main.run(until: Date().addingTimeInterval(seconds))   // not spin(): its 10 ms polling would be the wakeups measured
+    let b = usage(), dt = Date().timeIntervalSince(t0)
+    var tb = mach_timebase_info(); mach_timebase_info(&tb)
+    let cpu = Double((b.ri_user_time + b.ri_system_time) - (a.ri_user_time + a.ri_system_time)) * Double(tb.numer) / Double(tb.denom) / 1e9
+    print(String(format: "  %@: CPU %.2f %% of a core, %.1f wakeups/s, footprint %.0f MB", label, cpu / dt * 100,
+                 Double((b.ri_pkg_idle_wkups + b.ri_interrupt_wkups) - (a.ri_pkg_idle_wkups + a.ri_interrupt_wkups)) / dt, Double(b.ri_phys_footprint) / 1e6))
+}
+spin(1); idle("before any window")
+weak var gone1: PlayerWindowController?, gone2: PlayerView?
+// 1. one video, closed, no Library: the window closes and FFWD keeps running with none (owner, 2026-12-14)
+autoreleasepool {   // as the app's run loop drains per event: what this top-level code autoreleases must not outlive it
+    d.open([clip]); spin(2)
+    check(players().count == 1 && players().first?.isEmpty == false, "a video opens in one window")
+    check(players().first?.closeVideo() == false, "⌘W on the only video closes its window")
+    gone1 = players().first; gone2 = players().first?.view
+    players().first?.window?.close()
+}
+spin(0.5)
 check(players().isEmpty, "closing the last video leaves no player")
-check(d.applicationShouldTerminateAfterLastWindowClosed(app), "and FFWD then quits")
+check(!d.applicationShouldTerminateAfterLastWindowClosed(app), "and FFWD keeps running")
 // 2. two videos in two windows: closing one leaves the other
 let second = clips.count > 1 ? clips[1] : clip
 d.open([clip]); spin(1); d.open([second]); spin(1.5)
@@ -51,7 +68,12 @@ if ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != nil {
     let with = players().first { Library.shared.isWith($0) }
     check(with != nil, "the Library docks with the player")
     check(with?.closeVideo() == false, "⌘W there closes the player window")
-    with?.window?.close(); spin(0.8)
+    let before = Library.shared.panel.window.map { $0.convertToScreen(Library.shared.panel.convert(Library.shared.panel.bounds, to: nil)) }
+    with?.window?.close()
+    let after = Library.shared.panel.window.map { $0.convertToScreen(Library.shared.panel.convert(Library.shared.panel.bounds, to: nil)) }
+    check(Library.shared.standsAlone, "at once, with no gap, the Library is in its own window")
+    check(before != nil && before?.size == after?.size, "the same size (the harness parks it elsewhere) (\(before.map { "\($0)" } ?? "-") → \(after.map { "\($0)" } ?? "-"))")
+    spin(0.8)
     check(players().isEmpty, "no player is left")
     check(Library.shared.standsAlone, "the Library stays open in its own window")
     check(!d.applicationShouldTerminateAfterLastWindowClosed(app), "and FFWD does not quit")
@@ -61,7 +83,7 @@ if ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != nil {
     Library.shared.toggle(); spin(0.5)
     check(!Library.shared.isOpen, "the Library closed")
     players().first?.window?.close(); spin(0.5)
-    check(players().isEmpty && d.applicationShouldTerminateAfterLastWindowClosed(app), "closing the last player with the Library closed quits")
+    check(players().isEmpty && !d.applicationShouldTerminateAfterLastWindowClosed(app), "closing the last player with the Library closed: FFWD keeps running")
     // its own window: ⌘W closes the player, the Library stays
     d.open([a]); spin(1.5)
     Library.shared.move(to: .window); spin(1)
@@ -75,6 +97,21 @@ if ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != nil {
     Library.shared.move(to: .left); Library.shared.close(); spin(0.3)
     players().forEach { $0.window?.close() }; spin(0.3)
 } else { print("skip the Library cases: set CFFIXED_USER_HOME") }
+// nothing open: no player kept alive, and nothing ticking
+players().forEach { $0.window?.close() }; spin(3)
+observers.forEach { NotificationCenter.default.removeObserver($0) }; observers = []; testWindow = nil   // the harness's own hold on the last window
+RunLoop.main.run(until: Date().addingTimeInterval(1))
+check(gone1 == nil, "a closed player's controller is freed"); check(gone2 == nil || gone2?.backend == nil, "and its view is gone or holds no player (\(gone2 == nil ? "gone" : "kept empty by AppKit"))")
+if let hold = ProcessInfo.processInfo.environment["LW_HOLD"].flatMap(Double.init), gone1 != nil || gone2 != nil {   // time for `leaks --traceTree`
+    print("held: pid \(getpid()) controller \(gone1.map { Unmanaged.passUnretained($0).toOpaque() }.map { "\($0)" } ?? "-") view \(gone2.map { Unmanaged.passUnretained($0).toOpaque() }.map { "\($0)" } ?? "-")"); fflush(stdout)
+    RunLoop.main.run(until: Date().addingTimeInterval(hold))
+}
+idle("all windows closed")
+if let hold = ProcessInfo.processInfo.environment["LW_IDLEHOLD"].flatMap(Double.init) { print("idle-hold pid \(getpid())"); fflush(stdout); RunLoop.main.run(until: Date().addingTimeInterval(hold)) }
+if ProcessInfo.processInfo.environment["LW_TIMERS"] != nil {   // what still wakes the main thread
+    let d = CFCopyDescription(CFRunLoopGetMain()) as String
+    for line in d.components(separatedBy: "\n") where line.contains("CFRunLoopTimer") { print("  timer:", line.prefix(400)) }
+}
 print("came on screen: \(cameOnScreen)")
 print(fails == 0 ? "ALL OK" : "\(fails) FAILED")
 ProcessInfo.processInfo.endActivity(activity)
