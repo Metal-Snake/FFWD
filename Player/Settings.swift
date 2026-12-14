@@ -23,6 +23,7 @@ enum ShortcutAction: String, CaseIterable, Codable {
     case saveWebVideo
     case editAudio, exportAudio
     case toggleSeekWave
+    case showLibrary
 
     var title: String {
         switch self {
@@ -57,6 +58,7 @@ enum ShortcutAction: String, CaseIterable, Codable {
         case .trimRecording: return "Trim recording"
         case .splitRecording: return "Split recording"
         case .checkForUpdates: return "Check for updates"
+        case .showLibrary: return "Library"
         case .cycleAudioTrack: return "Next audio track"
         case .audioDelayEarlier: return "Audio earlier"
         case .audioDelayLater: return "Audio later"
@@ -122,7 +124,7 @@ enum ShortcutAction: String, CaseIterable, Codable {
     }
 
     /// The commands that act on the app, not on a player window: they work with no video open.
-    var isAppLevel: Bool { [.openFile, .openMostRecent, .showHelp, .newRecording, .openURL, .checkForUpdates].contains(self) }
+    var isAppLevel: Bool { [.openFile, .openMostRecent, .showHelp, .newRecording, .openURL, .checkForUpdates, .showLibrary].contains(self) }
 
     /// The commands that came with 0.4.0 (the saved-table migration to version 4 adds exactly these).
     var addedIn040: Bool { [.cycleAudioTrack, .audioDelayEarlier, .audioDelayLater, .resetAudioDelay, .subtitleDelayEarlier, .subtitleDelayLater, .resetSubtitleDelay, .nextChapter, .previousChapter, .screenshot, .openURL, .searchSubtitles, .toggleLoop, .toggleABLoop, .pictureInPicture, .airPlay, .pinInfo, .pinControlBar].contains(self) }
@@ -147,6 +149,9 @@ enum ShortcutAction: String, CaseIterable, Codable {
     var addedInAudioEdit: Bool { self == .editAudio || self == .exportAudio }
     /// The seek bar as a waveform for audio files (owner 2026-12-13): no key, also ⌥-click on the bar.
     var addedInSeekWave: Bool { self == .toggleSeekWave }
+
+    /// View › Library (the migration to version 16 adds it).
+    var addedInLibrary: Bool { self == .showLibrary }
 
     /// The commands of the audio recorder window.
     var isRecorder: Bool { self == .trimRecording || self == .splitRecording }
@@ -245,6 +250,7 @@ final class Shortcuts {
             row(.zoomIn, "=", cmd), row(.zoomOut, "-", cmd), row(.zoomReset, "0", cmd), row(.saveWebVideo, "s", cmd | shift), row(.editAudio, "e", cmd), row(.exportAudio, "e", cmd | shift), row(.toggleSeekWave, ""),
             row(.cycleSubtitles, "c", shift), row(.subtitlesLarger, "="), row(.subtitlesSmaller, "-"), row(.resetSubtitleSize, "0"),
             row(.checkForUpdates, ""),                 // no default key: the row only puts the command in the table, where a key can be added
+            row(.showLibrary, "l", cmd),
         ]
     }()
 
@@ -267,7 +273,7 @@ final class Shortcuts {
     /// The keys the table had of its own before 0.2.10 (plus C and ?, new then). Every other default key was built
     /// into the player until the table took them over.
     /// The table version the last migration step brings a saved table to; a fresh table starts there.
-    private static let currentVersion = 15
+    private static let currentVersion = 16
 
     private static let tableOnlyKeys: Set<String> = ["v", "a", "s", "z", "x", "d", "r", "c", "?"]
 
@@ -340,6 +346,8 @@ final class Shortcuts {
             step(14) { merged in Shortcuts.addNewCommands(to: &merged) { $0.addedInAudioEdit } }
             // Version 15 (owner 2026-12-13): Waveform Seek Bar, added once with no key
             step(15) { merged in Shortcuts.addNewCommands(to: &merged) { $0.addedInSeekWave } }
+            // Version 16: View › Library, added once: on ⌘L where that is free, else with no key
+            step(16) { merged in Shortcuts.addNewCommands(to: &merged) { $0.addedInLibrary } }
         } else {
             items = Shortcuts.defaults
             ud.set(Self.currentVersion, forKey: "shortcutsVersion")
@@ -451,6 +459,7 @@ final class Shortcuts {
         case .customAspect: return L("Custom Aspect Ratio…")
         case .resetAspect: return L("Default Aspect Ratio")
         case .checkForUpdates: return L("Check for Updates…")
+        case .showLibrary: return L("Library")
         }
     }
 

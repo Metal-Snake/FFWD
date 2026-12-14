@@ -140,7 +140,10 @@ enum MainMenu {
               ])
               add(view, rows(.pictureInPicture, .airPlay))
               dynamic(view, "Stream Quality") },
-            { add(view, rows(.toggleController, .pinControlBar, .toggleSeekWave, .togglePlaylist, .toggleInfo, .pinInfo))
+            { add(view, rows(.toggleController, .pinControlBar, .toggleSeekWave, .togglePlaylist, .toggleInfo, .pinInfo)) },
+            { add(view, rows(.showLibrary))
+              dynamic(view, "Library Options") },
+            {
               dynamic(view, "Subtitles")
               add(view, rows(.toggleSubtitles, .cycleSubtitles)) },
             { add(view, rows(.subtitleDelayEarlier, .subtitleDelayLater, .resetSubtitleDelay)) },
@@ -224,7 +227,7 @@ enum MainMenu {
         case .closeWindow where windowOwn: sel = #selector(NSWindow.performClose(_:))
         case .toggleFullScreen where windowOwn: sel = #selector(NSWindow.toggleFullScreen(_:))
         case .addSubtitleFile: sel = #selector(PlayerView.addSubtitleFile(_:))
-        case .openFile, .openMostRecent, .showHelp, .newRecording, .openURL, .checkForUpdates: sel = #selector(AppDelegate.performCommand(_:)); target = app
+        case .openFile, .openMostRecent, .showHelp, .newRecording, .openURL, .checkForUpdates, .showLibrary: sel = #selector(AppDelegate.performCommand(_:)); target = app
         case .trimRecording: sel = #selector(RecorderWindowController.trim(_:))
         case .splitRecording: sel = #selector(RecorderWindowController.split(_:))
         case .exportAudio: sel = #selector(RecorderWindowController.exportAudio(_:))     // the player's for an audio file, the edit window's own
@@ -284,6 +287,7 @@ extension AppDelegate {
 extension AppDelegate: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        if menu.title == "Library Options" { Library.shared.fill(menu); return }
         if menu.title == "Open Recent" {
             let urls = NSDocumentController.shared.recentDocumentURLs
             if urls.isEmpty {
@@ -403,6 +407,7 @@ extension AppDelegate: NSMenuDelegate {
         case .newRecording: newRecording(start: false)
         case .checkForUpdates: MainActor.assumeIsolated { Updater.shared.checkNow() }
         case .openURL: openURLPrompt()
+        case .showLibrary: Library.shared.toggle()
         default: break
         }
     }
@@ -410,7 +415,7 @@ extension AppDelegate: NSMenuDelegate {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         // keys without ⌘ only count in a player window (or with no window at all), never while typing in Settings
         if !item.keyEquivalent.isEmpty, !item.keyEquivalentModifierMask.contains(.command),
-           let w = NSApp.keyWindow, !(w.windowController is PlayerWindowController) { return false }
+           let w = NSApp.keyWindow, Library.typingNow || !(w.windowController is PlayerWindowController || Library.holdsNow(w)) { return false }
         if let c = item.representedObject as? Command, c.action == .openMostRecent { return !NSDocumentController.shared.recentDocumentURLs.isEmpty }
         return true
     }

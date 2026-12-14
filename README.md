@@ -80,6 +80,7 @@ To build it yourself:
 - **Window size:** a new video opens at the width you last sized the player to, in its own shape (never taller than the screen).
 - **Playlists:** open or drop several files or a folder. They play in one window with a list on the left.
 - **Settings pages:** with Settings in front, ← and → move to the page before or after (a text field, a slider or a key box keeps its arrows).
+- **Library:** View › Library (⌘L) slides a saved list of files out of the player's left, right or bottom edge, or shows it in a small window of its own (the ⋯ button or View › Library Options chooses; one more button moves it out and back). It stays between launches. Add files with +, by dropping them, or with Add the Current Video; search by name; remove one (Delete) or Clear All. Right-click a column title to choose what shows: Name, Path, Kind, Duration, Last Position, Date Added. Double-click or Return plays the file in place of the video in the front player window (or the one in Picture in Picture), on its own rather than as a playlist; with Play All in Order the files after it, as listed, follow one by one. A file left partway through asks whether to resume or start from the beginning (tick "Always do this", or choose in the options, to stop asking). A moved or renamed file is found again; a missing one is dimmed. Keep on Top holds the separate window above FFWD's windows, and above every app while a video is in Picture in Picture. The Library comes back at launch if it was open when FFWD quit.
 - **Default app:** Settings › General makes FFWD the app for each group of file types (MP4, MKV, AVI, MP3…), and Restore puts the old app back.
 - **Updates:** FFWD › Check for Updates…, plus an optional daily check that never runs during playback or recording. Nothing installs without asking, and every update is signature-checked.
 - **Audio files:** an audio file shows its cover, and pointing at the seek bar shows the waveform around that moment. ⌥-click the seek bar (or View › Waveform Seek Bar) to draw the bar itself as the file's waveform, filled as it plays. File › Edit Audio… (⌘E) opens it in the recorder's editor: trim, split, delete, and a Volume slider for the selection, the clip under the playhead or the whole file (+12 dB down to Off), with undo. File › Export Audio As… (⇧⌘E) saves it as M4A, MP3, Ogg (Opus) or WAV. Both work on a copy, so the file itself is never changed; more than two channels are mixed to stereo and rates above 48 kHz brought down to it.
@@ -142,6 +143,7 @@ Zoomed in, drag or swipe with two fingers to move around the picture. **Playback
 | ⇧L, ⇧A | Loop; A-B loop (set A, set B, clear; A and B show as red lines on the seek bar) |
 | ⌥P, ⌥A | Picture in Picture; AirPlay |
 | ⌘U | Open a web address |
+| ⌘L | The Library |
 | ? | This list, in FFWD Help (every key above, one ruled row each) |
 
 Also set in Settings by default: A and S change the speed by 0.1× and 0.2×, Z and X skip 10 s, D resets the speed (and goes back), R jumps to 2× (and back).
