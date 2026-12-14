@@ -418,13 +418,14 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         if w === floatingMade, isOpen, dockedIn == nil {   // its own close button
             isOpen = false
             // the last window: FFWD quits, as it does when the blank player closes last (a panel may not count as a window for AppKit)
-            DispatchQueue.main.async { if !NSApp.windows.contains(where: { $0.isVisible && $0 !== w }) { NSApp.terminate(nil) } }
+            DispatchQueue.main.async { if ((NSApp.delegate as? AppDelegate)?.windows ?? []).isEmpty, !NSApp.windows.contains(where: { $0.isVisible && $0 !== w }) { NSApp.terminate(nil) } }
             return
         }
         guard isOpen, w === dockedIn?.window else { return }
         if inside { dockedIn?.dockLibrary(nil, at: place, animated: false) }     // out of the closing window's view
         hideDrawer(animated: false); inside = false; dockedIn = nil
-        DispatchQueue.main.async { [weak self] in self?.settleOrWait() }               // into another player window, if there is one
+        // into another player window, else its own window: closing the last player leaves the Library open (owner, 2026-12-14)
+        DispatchQueue.main.async { [weak self] in self?.settle(fallback: true) }
     }
     /// A player window went into or out of Picture in Picture: the small window has no room for the panel.
     func pipChanged() {
@@ -445,7 +446,8 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     func playerWindow(dockable: Bool = false) -> PlayerWindowController? {
         let all = (NSApp.delegate as? AppDelegate)?.windows ?? []
         if !dockable, let pip = all.first(where: \.inPiP) { return pip }
-        let front = NSApp.orderedWindows.lazy.compactMap { $0.windowController as? PlayerWindowController }.first { !dockable || !$0.inPiP }
+        // only windows on show: a closing one is still listed for a moment, and the panel docked back into it (2026-12-14)
+        let front = NSApp.orderedWindows.lazy.filter(\.isVisible).compactMap { $0.windowController as? PlayerWindowController }.first { !dockable || !$0.inPiP }
         return front ?? all.last { !dockable || !$0.inPiP }
     }
 
@@ -454,10 +456,9 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     /// For the menu bar, without making the Library just to ask.
     static var typingNow: Bool { ud.bool(forKey: openKey) && shared.isOpen && shared.typing }
     static func holdsNow(_ w: NSWindow) -> Bool { w is LibraryDrawer }
-    /// Open and sitting with this player (drawer or inside it): ⌘W then empties the player instead of closing it.
+    /// Open and sitting with this player (drawer or inside it).
     func isWith(_ wc: PlayerWindowController) -> Bool { isOpen && dockedIn === wc }
-    /// Open in its own window, with no player beside it: it keeps FFWD open, and ⌘W on the last video then closes
-    /// the player and leaves this window (owner, 2026-12-14: it quit the app).
+    /// Open in its own window, with no player beside it (tests).
     var standsAlone: Bool { isOpen && floatingShown && dockedIn == nil }
     /// The caret is in the search field. Only then do the player's keys step aside; with the list or the bare panel
     /// active, Space, ← and → and every other player key still work the video (owner, 2026-12-13). The list keeps

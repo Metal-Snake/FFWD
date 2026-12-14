@@ -462,7 +462,7 @@ enum About {
         add("\n" + L("Source code:") + " "); link("github.com/Mstormer/FFWD", "https://github.com/Mstormer/FFWD")
         add("\n" + L("License:") + " "); link("GNU GPL v3", "https://www.gnu.org/licenses/gpl-3.0.html")
         add("\n\n")
-        let spaced = NSMutableParagraphStyle(); spaced.paragraphSpacing = 4; spaced.alignment = .center
+        let spaced = NSMutableParagraphStyle(); spaced.paragraphSpacing = 4
         out.append(NSAttributedString(string: [
             "FFmpeg 9.0.2 — GNU LGPL v2.1, © the FFmpeg developers.",
             "LAME 4.0 (MP3 saving) — GNU LGPL, © The LAME Project.",
@@ -472,10 +472,6 @@ enum About {
         add("\n\n" + L("Source for FFmpeg, LAME and dav1d:") + " ")
         link(L("Third-party source"), "https://github.com/Mstormer/FFWD/releases/tag/third-party-source")
         add("\n" + String(format: L("Full license texts: Help › %@"), L("Open-Source Licenses")))
-        let centred = NSMutableParagraphStyle(); centred.alignment = .center   // centred like the panel's name, version and © line (owner, 2026-12-14)
-        out.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: out.length)) { v, r, _ in
-            if v == nil { out.addAttribute(.paragraphStyle, value: centred, range: r) }
-        }
         return out
     }
 
@@ -496,6 +492,13 @@ enum About {
             f.allowsEditingTextAttributes = true; f.isSelectable = true   // a label shows and follows a link only when selectable
             f.attributedStringValue = a
             f.toolTip = "amplifyinteractions.com"
+            // the panel leaves 8 pt above the line and 20 below it: even them out so it sits in the middle of its strip (owner, 2026-12-14)
+            if let row = f.enclosingScrollView, let stack = row.superview as? NSStackView, let i = stack.arrangedSubviews.firstIndex(of: row), i > 0 {
+                let above = stack.customSpacing(after: stack.arrangedSubviews[i - 1]), gapAbove = above == NSStackView.useDefaultSpacing ? stack.spacing : above
+                let even = ((gapAbove + stack.edgeInsets.bottom) / 2).rounded()
+                stack.setCustomSpacing(even, after: stack.arrangedSubviews[i - 1])
+                stack.edgeInsets.bottom = even
+            }
             return f
         }
         return nil

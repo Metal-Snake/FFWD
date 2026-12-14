@@ -37,3 +37,21 @@ if let f = About.linkCopyright(copy) {
     }
 } else { print("copyright field: NOT FOUND") }
 panel?.close()
+
+// Layout of the panel's bottom strip: the © label, the line above it, and what holds the label in place.
+NSApp.orderFrontStandardAboutPanel(options: [.credits: About.credits(), NSApplication.AboutPanelOptionKey(rawValue: "Copyright"): copy])
+if let w = NSApp.windows.first(where: { $0.isVisible && $0.title.isEmpty || $0.isVisible }), let v = w.contentView {
+    w.alphaValue = 0
+    let f = About.linkCopyright(copy); v.layoutSubtreeIfNeeded(); if let st = v.subviews.first as? NSStackView { print("insets", st.edgeInsets, "spacing", st.spacing) }
+    func dump(_ x: NSView, _ d: Int) {
+        print(String(repeating: "  ", count: d), type(of: x), x.frame, x.translatesAutoresizingMaskIntoConstraints ? "tamic" : "AL", (x as? NSTextField)?.stringValue.prefix(30) ?? "")
+        x.subviews.forEach { dump($0, d + 1) }
+    }
+    dump(v, 0)
+    if let f, let s = f.superview {
+        print("field cell:", type(of: f.cell!), "font:", f.font!.pointSize, "fitting:", f.fittingSize, "intrinsic:", f.intrinsicContentSize)
+        for c in s.constraints where c.firstItem === f || c.secondItem === f { print(" ", c) }
+        for c in f.constraints { print(" own", c) }
+    }
+    w.close()
+}
