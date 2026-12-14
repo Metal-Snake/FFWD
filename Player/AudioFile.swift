@@ -18,6 +18,10 @@ enum AlbumArt {
         }
         if data == nil { data = FFDemux.attachedPicture(of: url) }
         guard let data, data.count <= maxBytes, let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        // the header's own size first: a small file can declare a gigapixel picture, and a thumbnail of a PNG decodes it whole
+        guard let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue, let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
+              w > 0, h > 0, w * h <= 100_000_000 else { return nil }
         let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: maxSide, kCGImageSourceCreateThumbnailWithTransform: true]
         return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
     }
@@ -47,12 +51,13 @@ extension FFDemux {
 final class AudioPeaks: PreviewSource {
     var spacing = 0.0
     static let perSecond = 50.0, span = 12.0            // seconds of sound across the bubble
-    private let url: URL, audioIndex: Int?
+    private let url: URL, audioIndex: Int?, trackID: Int32?
     private let lock = NSLock()
     private var bins: [Float] = [], started = false, finished = false, dead = false
     private var wanted: (seconds: Double, done: (CGImage, Int) -> Void)?, serial = 0
 
-    init(url: URL, audioIndex: Int?) { self.url = url; self.audioIndex = audioIndex }
+    /// `trackID`: that very track of an MP4 or MOV (the one AVPlayer plays), or no waveform at all; else the nth track.
+    init(url: URL, audioIndex: Int?, trackID: Int32? = nil) { self.url = url; self.audioIndex = audioIndex; self.trackID = trackID }
     deinit { stop() }
     /// The player is going: the reading stops at its next buffer.
     func stop() { lock.lock(); dead = true; wanted = nil; lock.unlock() }
@@ -102,7 +107,7 @@ final class AudioPeaks: PreviewSource {
     }
 
     private static func read(_ me: AudioPeaks?) {
-        guard let url = me?.url, let (d, a) = FFAudioPlayback.open(url, audioIndex: me?.audioIndex), let dec = AudioDecoder(a) else {
+        guard let url = me?.url, let (d, a) = FFAudioPlayback.open(url, audioIndex: me?.audioIndex, trackID: me?.trackID), let dec = AudioDecoder(a) else {
             if let me { me.lock.lock(); me.finished = true; me.lock.unlock(); me.tell() }      // no sound FFmpeg can read: say so, the bar goes plain
             return
         }
@@ -119,7 +124,8 @@ final class AudioPeaks: PreviewSource {
             }
             guard let me else { return }
             me.lock.lock()
-            if me.dead || me.bins.count > 4_000_000 { me.lock.unlock(); return }        // gone, or more than 22 hours: enough
+            if me.dead { me.lock.unlock(); return }                                      // gone
+            if me.bins.count > 4_000_000 { me.finished = true; me.lock.unlock(); me.draw(); me.tell(); return }   // more than 22 hours: enough, and say it is whole
             me.bins += fresh; let n = me.bins.count, waiting = me.wanted != nil
             me.lock.unlock()
             fresh.removeAll(keepingCapacity: true)

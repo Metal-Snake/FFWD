@@ -964,12 +964,16 @@ final class Recording {
         let groups: [[Range<Int64>]] = separately && clips.count > 1 ? clips.map { [$0] } : [clips]
         var written: [URL] = []
         for (n, group) in groups.enumerated() {
-            let target = groups.count == 1 ? out : out
+            let dest = groups.count == 1 ? out : out
                 .deletingLastPathComponent().appendingPathComponent("\(out.deletingPathExtension().lastPathComponent) \(n + 1).\(out.pathExtension)")
-            if groups.count == 1 { try? FileManager.default.removeItem(at: target) }        // the save panel asked about this one
-            else if FileManager.default.fileExists(atPath: target.path) {                   // …but not about the numbered ones
-                throw RecorderError.export(String(format: L("“%@” is already in that folder. Choose another name or folder."), target.lastPathComponent))
+            // the save panel asked about replacing the single one, but nothing is replaced until the new file is whole
+            if groups.count > 1, FileManager.default.fileExists(atPath: dest.path) {         // …it did not ask about the numbered ones
+                throw RecorderError.export(String(format: L("“%@” is already in that folder. Choose another name or folder."), dest.lastPathComponent))
             }
+            let target = dest.deletingLastPathComponent().appendingPathComponent(".ffwd-\(UUID().uuidString).\(dest.pathExtension)")   // written here, then moved into place
+            var whole = false
+            TempFiles.note(target)
+            defer { if !whole { try? FileManager.default.removeItem(at: target) }; TempFiles.done(target) }          // a failed export leaves the old file and no partial one
             let src = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
             let side = hasSide ? try AVAudioFile(forReading: sideURL, commonFormat: .pcmFormatFloat32, interleaved: false) : nil
             let outFormat = side?.processingFormat ?? src.processingFormat, ml = micLevel, sl = sideLevel, mm = micMutes, sm = sideMutes, gains = hasSide ? [] : self.gains
@@ -1031,7 +1035,9 @@ final class Recording {
                 }
             }
             try close()
-            written.append(target)
+            if FileManager.default.fileExists(atPath: dest.path) { _ = try FileManager.default.replaceItemAt(dest, withItemAt: target) } else { try FileManager.default.moveItem(at: target, to: dest) }
+            whole = true
+            written.append(dest)
         }
         return written
     }
@@ -2354,7 +2360,7 @@ enum AudioImport {
 
     /// More than two channels mixed to two (AVAudioConverter only keeps the first two, which drops a film's dialogue):
     /// left and right as they are, the centre and the surrounds at 0.707, the bass channel left out, then brought back
-    /// under full scale. FFmpeg's order: L R C LFE, then pairs of surrounds; four channels are taken as L R and two surrounds.
+    /// under full scale. FFmpeg's order: L R C LFE, then pairs of surrounds; four channels are taken as L R and two surrounds, five as L R C Ls Rs.
     static func stereo(_ b: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
         let n = Int(b.format.channelCount), frames = Int(b.frameLength)
         guard n > 2 else { return b }
@@ -2363,7 +2369,8 @@ enum AudioImport {
         o.frameLength = b.frameLength
         var plan: [(from: Int, to: Int, k: Float)] = [(0, 0, 1), (1, 1, 1)]
         if n == 3 || n >= 5 { plan += [(2, 0, 0.707), (2, 1, 0.707)] }
-        for c in (n == 4 ? 2 : 4)..<max(n == 4 ? 2 : 4, n) { plan.append((c, (c - (n == 4 ? 2 : 4)) % 2, 0.707)) }
+        let first = n == 4 ? 2 : n == 5 ? 3 : 4       // where the surrounds start: 5.0 is L R C Ls Rs with no bass channel
+        for c in first..<max(first, n) { plan.append((c, (c - first) % 2, 0.707)) }
         let scale = 1 / max(1, plan.filter { $0.to == 0 }.reduce(Float(0)) { $0 + $1.k } / 1.707)      // 5.1 keeps its level; wider layouts come down a little
         for side in 0..<2 {
             memset(dst[side], 0, frames * MemoryLayout<Float>.size)

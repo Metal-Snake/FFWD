@@ -3,6 +3,9 @@ import ScreenCaptureKit
 // Pictures of the Library panel (View › Library) docked at each edge of a parked, muted, paused player window, and in
 // its own window (kept transparent; drawn into a bitmap). No focus, no sound, nothing on the mouse's screen.
 //   librarytest out-dir media-dir clip        run with CFFIXED_USER_HOME=<scratch> so Library.json is not the user's
+guard let fakeHome = ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"], !fakeHome.isEmpty else {     // it adds files and rewrites Library.json
+    print("librarytest: refusing to run without CFFIXED_USER_HOME=<scratch folder>: it would write the real Library.json"); exit(2)
+}
 NSApplication.shared.setActivationPolicy(.prohibited)
 PlayerView.startMuted = true
 let out = URL(fileURLWithPath: CommandLine.arguments[1]), media = URL(fileURLWithPath: CommandLine.arguments[2])

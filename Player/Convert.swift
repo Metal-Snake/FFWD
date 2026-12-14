@@ -79,6 +79,7 @@ final class ConvertJob {
     private let temp: URL
     private let lock = NSLock()                          // guards the three below: Cancel comes from the main thread mid-start
     private var stop = false, process: Process?, reader: AVAssetReader?
+    private var placing = false             // the finished file is being moved into place (under `lock`)
     private static let running = Locked([ConvertJob]())
 
     init(source: URL, destination: URL, options: Options) {
@@ -86,7 +87,14 @@ final class ConvertJob {
         temp = destination.deletingLastPathComponent().appendingPathComponent(".ffwd-\(UUID().uuidString).mp4")
     }
     /// Stops every conversion (FFWD is quitting): no encoder is left running, no half file is left behind.
-    static func cancelAll() { running.value.forEach { $0.cancel() } }
+    /// The temp files go here, not in start()'s later cleanup, which the quit would outrun.
+    static func cancelAll() {
+        let jobs = running.value
+        jobs.forEach { $0.cancel() }
+        let ps = jobs.compactMap { j in j.lock.withLock { j.process } }
+        for _ in 0..<40 where ps.contains(where: \.isRunning) { usleep(25_000) }   // up to 1 s in all for the encoders to exit, so none recreates its file
+        for j in jobs where !j.lock.withLock({ j.placing }) { try? FileManager.default.removeItem(at: j.temp) }   // one already moving its finished file into place keeps it
+    }
     static var anyRunning: Bool { !running.value.isEmpty }
 
     func cancel() {
@@ -99,16 +107,17 @@ final class ConvertJob {
     /// `progress` (0…1) and `done` come on the main thread.
     func start(progress: @escaping (Double) -> Void, done: @escaping (Error?) -> Void) {
         var all = Self.running.value; all.append(self); Self.running.value = all
+        TempFiles.note(temp)
         Task.detached(priority: .userInitiated) { [self] in
             var failure: Error?
             do {
                 if options.kind == .handBrake { try await runHandBrake { p in DispatchQueue.main.async { progress(p) } } }
                 else { try await runFast { p in DispatchQueue.main.async { progress(p) } } }
-                if cancelled { throw Failure.cancelled }
+                if lock.withLock({ if stop { return true }; placing = true; return false }) { throw Failure.cancelled }   // from here quitting leaves the file alone
                 let fm = FileManager.default
                 if fm.fileExists(atPath: destination.path) { _ = try fm.replaceItemAt(destination, withItemAt: temp) } else { try fm.moveItem(at: temp, to: destination) }
             } catch { failure = cancelled ? Failure.cancelled : error }
-            try? FileManager.default.removeItem(at: temp)
+            try? FileManager.default.removeItem(at: temp); TempFiles.done(temp)
             var left = Self.running.value; left.removeAll { $0 === self }; Self.running.value = left
             let f = failure
             await MainActor.run { done(f) }
@@ -123,23 +132,38 @@ final class ConvertJob {
         p.arguments = HandBrake.arguments(from: source, to: temp, quality: options.handBrakeQuality, preset: options.handBrakePreset, maxHeight: options.maxHeight)
         let out = Pipe(), err = Pipe(); p.standardOutput = out; p.standardError = err; p.standardInput = FileHandle.nullDevice
         let tail = Locked("")
+        // chunks can end mid-line (or mid-character): only complete \r / \n-ended lines are read, and the bar never goes back
+        let pending = Locked(Data()), best = Locked(0.0)
         out.fileHandleForReading.readabilityHandler = { h in
             let d = h.availableData
-            guard !d.isEmpty, let s = String(data: d, encoding: .utf8) else { return }
-            if let last = s.split(whereSeparator: { $0 == "\r" || $0 == "\n" }).last, let v = HandBrake.progress(in: String(last)) { progress(v) }
+            guard !d.isEmpty else { return }
+            var buf = pending.value; buf.append(d)
+            guard let cut = buf.lastIndex(where: { $0 == 0x0D || $0 == 0x0A }) else { pending.value = buf.suffix(4096); return }
+            let whole = buf[buf.startIndex...cut]; pending.value = Data(buf[buf.index(after: cut)...].suffix(4096))
+            let lines = String(decoding: whole, as: UTF8.self).split(whereSeparator: { $0 == "\r" || $0 == "\n" })
+            if let v = lines.reversed().lazy.compactMap({ HandBrake.progress(in: String($0)) }).first, v > best.value { best.value = v; progress(v) }
         }
         // HandBrake's log goes to stderr: it must be read or the pipe fills and the encoder waits; the end of it explains a failure
         err.fileHandleForReading.readabilityHandler = { h in
             let d = h.availableData
-            guard !d.isEmpty, let s = String(data: d, encoding: .utf8) else { return }
-            tail.value = String((tail.value + s).suffix(600))
+            guard !d.isEmpty else { return }
+            tail.value = String((tail.value + String(decoding: d, as: UTF8.self)).suffix(600))
         }
+        defer { out.fileHandleForReading.readabilityHandler = nil; err.fileHandleForReading.readabilityHandler = nil }   // also when the launch throws
         let code: Int32 = try await withCheckedThrowingContinuation { cont in
             p.terminationHandler = { cont.resume(returning: $0.terminationStatus) }
-            do { try p.run() } catch { cont.resume(throwing: error); return }
+            if self.cancelled { out.fileHandleForReading.readabilityHandler = nil; err.fileHandleForReading.readabilityHandler = nil; cont.resume(throwing: Failure.cancelled); return }   // quit or cancel came first: no encoder is started
+            do { try p.run() } catch {
+                out.fileHandleForReading.readabilityHandler = nil; err.fileHandleForReading.readabilityHandler = nil   // before the pipes go: a handler must not read a closed one
+                cont.resume(throwing: error); return
+            }
             if self.lock.withLock({ self.process = p; return self.stop }) { p.terminate() }
         }
-        out.fileHandleForReading.readabilityHandler = nil; err.fileHandleForReading.readabilityHandler = nil
+        // what HandBrake wrote last is still in the pipe when it exits, and on a failure those lines are the reason: read
+        // to the end before the message is made (our own write end is closed first, or the read would wait for ever)
+        err.fileHandleForReading.readabilityHandler = nil
+        try? err.fileHandleForWriting.close()
+        if code != 0, let d = try? err.fileHandleForReading.readToEnd(), !d.isEmpty { tail.value = String((tail.value + String(decoding: d, as: UTF8.self)).suffix(600)) }
         if cancelled { throw Failure.cancelled }
         guard code == 0, FileManager.default.fileExists(atPath: temp.path) else { throw Failure.handBrake(code, tail.value.split(separator: "\n").suffix(4).joined(separator: "\n")) }
         progress(1)
@@ -401,4 +425,40 @@ final class SaveFormatView: NSView {
     @objc private func toggleMore() { open.toggle(); UserDefaults.standard.set(open, forKey: "saveVideoMoreOptions"); show() }
     /// A test's way in.
     func choose(_ k: ConvertPrefs.Kind) { format.selectItem(withTag: k.rawValue); changed() }
+}
+
+/// The hidden working files FFWD writes beside a file it is saving (".ffwd-<id>.<ext>": a conversion, an audio export, a
+/// copy). Each is listed while it exists; one still listed and still on disk later was left by a crash or a forced quit,
+/// and is removed at the next launch or the next save (owner, 2026-12-13: they must not pile up unseen). Only paths
+/// FFWD itself listed are ever touched, and never one written to in the last two minutes (another copy of FFWD at work).
+enum TempFiles {
+    private static let key = "workingFiles", lock = NSLock()
+    private static var mine: Set<String> = []                 // this run's own, never swept by it
+    static func note(_ u: URL) {
+        sweep()
+        lock.withLock {
+            mine.insert(u.path)
+            var all = UserDefaults.standard.stringArray(forKey: key) ?? []
+            if !all.contains(u.path) { all.append(u.path); UserDefaults.standard.set(all, forKey: key) }
+        }
+    }
+    static func done(_ u: URL) {
+        lock.withLock {
+            mine.remove(u.path)
+            UserDefaults.standard.set((UserDefaults.standard.stringArray(forKey: key) ?? []).filter { $0 != u.path }, forKey: key)
+        }
+    }
+    static func sweep() {
+        lock.withLock {
+            let fm = FileManager.default, all = UserDefaults.standard.stringArray(forKey: key) ?? []
+            guard !all.isEmpty else { return }
+            let keep = all.filter { p in
+                if mine.contains(p) { return true }
+                guard (p as NSString).lastPathComponent.hasPrefix(".ffwd-"), fm.fileExists(atPath: p) else { return false }      // gone already, or not one of ours
+                if let m = (try? fm.attributesOfItem(atPath: p))?[.modificationDate] as? Date, Date().timeIntervalSince(m) < 120 { return true }
+                return (try? fm.removeItem(atPath: p)) == nil && fm.fileExists(atPath: p)     // stays listed only if it could not be removed
+            }
+            if keep != all { UserDefaults.standard.set(keep, forKey: key) }
+        }
+    }
 }

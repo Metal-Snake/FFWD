@@ -414,7 +414,9 @@ final class FFDemux: PacketFeed {
     private(set) var ordinal = 0
 
     /// `nth` picks the nth usable stream of the type (the Audio menu); otherwise the best one.
-    init?(url: URL, type: CFFmpeg.AVMediaType, nth: Int? = nil) {
+    /// `streamID`: the stream with that container ID (an MP4 or MOV track ID) or nothing: a caller that must have that very
+    /// track (the waveform of the track AVPlayer is playing) gets no other one instead.
+    init?(url: URL, type: CFFmpeg.AVMediaType, nth: Int? = nil, streamID: Int32? = nil) {
         var c: UnsafeMutablePointer<AVFormatContext>?
         guard avformat_open_input(&c, url.path, nil, nil) >= 0, let c0 = c else { return nil }
         // damaged files: the probe can fail on a broken stretch and still have found the streams
@@ -428,7 +430,10 @@ final class FFDemux: PacketFeed {
                 && c0.pointee.streams[i]!.pointee.disposition & AV_DISPOSITION_ATTACHED_PIC == 0
         }.map { Int32($0) }
         var s = av_find_best_stream(c0, type, -1, -1, nil, 0)
-        if let nth, usable.indices.contains(nth) { s = usable[nth] }
+        if let streamID {
+            guard let m = usable.first(where: { c0.pointee.streams[Int($0)]!.pointee.id == streamID }) else { avformat_close_input(&c); return nil }
+            s = m
+        } else if let nth, usable.indices.contains(nth) { s = usable[nth] }
         else if s >= 0, avcodec_find_decoder(c0.pointee.streams[Int(s)]!.pointee.codecpar.pointee.codec_id) == nil
             || c0.pointee.streams[Int(s)]!.pointee.disposition & AV_DISPOSITION_ATTACHED_PIC != 0 {
             s = usable.first ?? -1
@@ -1442,8 +1447,8 @@ final class FFAudioPlayback: Playback {
     func suspend() {}
 
     /// Opens and probes the file off the main thread.
-    static func open(_ url: URL, audioIndex: Int? = nil) -> (FFDemux, FFAudio)? {
-        guard let d = FFDemux(url: url, type: AVMEDIA_TYPE_AUDIO, nth: audioIndex), let a = FFAudio(parameters: d.parameters, feed: d) else { return nil }
+    static func open(_ url: URL, audioIndex: Int? = nil, trackID: Int32? = nil) -> (FFDemux, FFAudio)? {
+        guard let d = FFDemux(url: url, type: AVMEDIA_TYPE_AUDIO, nth: audioIndex, streamID: trackID), let a = FFAudio(parameters: d.parameters, feed: d) else { return nil }
         return (d, a)
     }
 

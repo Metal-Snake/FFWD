@@ -115,6 +115,7 @@
 "Couldn't save the video" = "Couldn't save the video";
 "Couldn't save: %@" = "Couldn't save: %@";
 "Couldn't set up the helper" = "Couldn't set up the helper";
+"Couldn't set up the install step" = "Couldn't set up the install step";
 "Couldn't start writing the file." = "Couldn't start writing the file.";
 "Couldn't switch: %@" = "Couldn't switch: %@";
 "Custom Aspect Ratio" = "Custom Aspect Ratio";
@@ -165,6 +166,7 @@
 "FFWD Extension is now in Applications. In Safari, open Settings › Extensions, tick FFWD – Video Speed Control, then allow it on all websites." = "FFWD Extension is now in Applications. In Safari, open Settings › Extensions, tick FFWD – Video Speed Control, then allow it on all websites.";
 "FFWD Help" = "FFWD Help";
 "FFWD can't read the sound in this file." = "FFWD can't read the sound in this file.";
+"FFWD found HandBrakeCLI at %@, which Homebrew doesn't manage, so it can't update it. Download the new version from HandBrake's site and replace that file." = "FFWD found HandBrakeCLI at %@, which Homebrew doesn't manage, so it can't update it. Download the new version from HandBrake's site and replace that file.";
 "FFWD gives this address to the yt-dlp on your Mac, and yt-dlp contacts the website to find the video. FFWD itself sends nothing. This is shown once." = "FFWD gives this address to the yt-dlp on your Mac, and yt-dlp contacts the website to find the video. FFWD itself sends nothing. This is shown once.";
 "FFWD isn't allowed to record system audio. Allow it in System Settings › Privacy & Security › Screen & System Audio Recording, then start again." = "FFWD isn't allowed to record system audio. Allow it in System Settings › Privacy & Security › Screen & System Audio Recording, then start again.";
 "FFWD isn't allowed to use the microphone. Allow it in System Settings › Privacy & Security › Microphone." = "FFWD isn't allowed to use the microphone. Allow it in System Settings › Privacy & Security › Microphone.";
@@ -216,6 +218,7 @@
 "Info On" = "Info On";
 "Info Pinned" = "Info Pinned";
 "Info Unpinned" = "Info Unpinned";
+"Install with Homebrew" = "Install with Homebrew";
 "Install…" = "Install…";
 "Interlaced" = "Interlaced";
 "It hasn't been saved. Delete moves it to the Trash." = "It hasn't been saved. Delete moves it to the Trash.";
@@ -556,6 +559,7 @@
 "This copy of FFWD has no Chrome extension inside it." = "This copy of FFWD has no Chrome extension inside it.";
 "This copy of FFWD has no Safari extension inside it." = "This copy of FFWD has no Safari extension inside it.";
 "This copy of FFWD has no browser helper inside it." = "This copy of FFWD has no browser helper inside it.";
+"This copy of HandBrake wasn't installed with Homebrew" = "This copy of HandBrake wasn't installed with Homebrew";
 "This file couldn't be read" = "This file couldn't be read";
 "This file has no video the Mac's own encoder can read. HandBrake can convert it." = "This file has no video the Mac's own encoder can read. HandBrake can convert it.";
 "This is a web page, not a video file. Install yt-dlp (brew install yt-dlp) to play YouTube links." = "This is a web page, not a video file. Install yt-dlp (brew install yt-dlp) to play YouTube links.";

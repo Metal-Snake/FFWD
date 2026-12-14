@@ -16,7 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        if Bundle.main.bundleIdentifier != nil { DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) { WebCache.prune() } }   // old saved web videos go
+        if Bundle.main.bundleIdentifier != nil { DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) { WebCache.prune(); TempFiles.sweep() } }   // old saved web videos go
         if Bundle.main.bundleIdentifier != nil { FrameStats.on = true }       // late pictures are counted for the bug report (one locked add per picture)
         buildMenu()
         let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
@@ -134,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Diagnostics.quitting()
         windows.forEach { $0.view.savePosition() }
         PlaybackMemory.flush(wait: true)
+        if Library.made { Library.shared.flush() }        // a file added a moment before ⌘Q is on disk
         RecorderWindowController.all.forEach { $0.removeWorkingFileIfDone() }
         Updater.renameFromFlick()
         SoundOutput.tearDown()
@@ -360,6 +361,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         let sound = old.soundState
         let external = old.handOverExternalPlayer()          // on an AirPlay screen: the next video keeps the connection
         let picker = external != nil ? old.takeAirPlayPicker() : nil
+        old.unturnWindow()                                   // a turned video's window shape does not pass to the next video
         old.teardown()
         old.removeFromSuperview()
         current = i
@@ -734,6 +736,8 @@ final class PlayerHost: NSView {
         let moving = library === v && libraryEdge != edge, fresh = v.superview !== self
         // back before its Reduce Motion fade-out ended: that fade is stopped, or it would leave the panel unseen
         if !fresh, library !== v { NSAnimationContext.runAnimationGroup { $0.duration = 0; v.animator().alphaValue = 1 }; v.alphaValue = 1 }
+        // back during its slide-away: that animation is stopped, or it would carry the panel off and snap it back
+        if !fresh, library !== v { v.layer?.removeAllAnimations(); v.frame = slid(edge) }
         library = v; libraryEdge = edge
         if fresh || moving {
             v.autoresizingMask = []
@@ -1524,20 +1528,32 @@ final class PlayerView: NSView {
     }
     /// The seek bar as this file's waveform, or the plain bar again (`SeekWave.on`; only a file with an `AudioPeaks`).
     private func applySeekWave() {
+        guard !tornDown else { return }                          // a dead view must not start a read nobody stops
         // a video with sound too (owner, 2026-12-13): its sound is read once by a reader of its own, only while the setting is on
-        if !(previewSource is AudioPeaks), videoPeaks == nil, SeekWave.on, canWave, let u = loadedURL { videoPeaks = AudioPeaks(url: u, audioIndex: startAudio) }
+        if !(previewSource is AudioPeaks), videoPeaks == nil, SeekWave.on, canWave, let u = loadedURL { videoPeaks = makeVideoPeaks(u) }
         guard let peaks = (previewSource as? AudioPeaks) ?? videoPeaks else { return }
         let bar = controls.scrubber
         guard SeekWave.on, duration > 0 else { peaks.watch(nil); bar.wave = nil; return }
         bar.waveLength = max(1, Int(duration * AudioPeaks.perSecond)); bar.wave = bar.wave ?? []
-        peaks.watch { [weak self] bins, done in
-            guard let self, !self.tornDown, SeekWave.on else { return }
+        peaks.watch { [weak self, weak peaks] bins, done in
+            guard let self, !self.tornDown, SeekWave.on, let peaks, self.videoPeaks === peaks || self.previewSource === peaks else { return }   // not a replaced reader's late figures
             self.controls.scrubber.wave = done && bins.isEmpty ? nil : bins            // no sound in it after all: the plain bar
         }
     }
     private var videoPeaks: AudioPeaks?, waveTried = false
+    /// The waveform reader for a video's sound: of the track heard, never another (owner, 2026-12-13). With AVPlayer and
+    /// several tracks its menu order need not be the file's, so the reader is given the playing track's own ID and shows
+    /// nothing when FFmpeg finds no such track. Just after a switch the item still names the old track (`waveHold`):
+    /// no reader until it names the new one (`tick` tries again).
+    private var waveHold: Int32?
+    private func makeVideoPeaks(_ u: URL) -> AudioPeaks? {
+        guard let av = backend as? AVPlayerPlayback, audioNames.count > 1 else { return AudioPeaks(url: u, audioIndex: startAudio) }
+        guard let id = av.audibleTrackID, id != waveHold else { return nil }
+        waveHold = nil
+        return AudioPeaks(url: u, audioIndex: nil, trackID: id)
+    }
     /// A file of the user's own that is open; whether it has sound shows when the reading starts.
-    private var canWave: Bool { previewSource is AudioPeaks || (backend != nil && !isRemote && loadedURL != nil) }
+    private var canWave: Bool { !tornDown && (previewSource is AudioPeaks || (backend != nil && !isRemote && loadedURL != nil)) }
     /// ⌥-click on the seek bar and View › Waveform Seek Bar. One setting for audio files and videos with sound; not for web video.
     func toggleSeekWave() {
         guard canWave else { flash(hud, L("The waveform seek bar needs a file with sound"), width: 360); return }
@@ -1556,6 +1572,7 @@ final class PlayerView: NSView {
         applyVideoFit()                                       // a native player that woke from its suspend has a fresh layer
         // a web video has no size when it opens: taken once the stream says it, so Rotate and Aspect Ratio are not left dimmed
         if videoSize.width == 0, let av = backend as? AVPlayerPlayback, av.playingSize.width > 0 { videoSize = av.playingSize }
+        if let h = waveHold, SeekWave.on, videoPeaks == nil, (backend as? AVPlayerPlayback)?.audibleTrackID.map({ $0 != h }) == true { applySeekWave() }   // the switched track is playing now
         if !waveTried, backend != nil, duration > 0 { waveTried = true; applySeekWave() }   // a video opened with the waveform seek bar on
         if CACurrentMediaTime() - lastSaved > 5, backend?.isPlaying == true { savePosition(now: false) }
         if target == nil || trimmed, let b = backend {
@@ -2034,7 +2051,7 @@ final class PlayerView: NSView {
         guard let f, duration > 0, controls.alphaValue > 0 || dragging else { previewBubble.show(false); return }
         // ⌥ held over a video's bar: the sound around the pointer, as an audio file shows it (owner, 2026-12-13)
         let wave = !(previewSource is AudioPeaks) && !dragging && canWave && NSEvent.modifierFlags.contains(.option)
-        if wave, videoPeaks == nil, let u = loadedURL { videoPeaks = AudioPeaks(url: u, audioIndex: startAudio) }
+        if wave, videoPeaks == nil, let u = loadedURL { videoPeaks = makeVideoPeaks(u) }
         if wave != hoverWave {
             hoverWave = wave
             previewBubble.aspect = wave ? 3 : pictureAspect; previewBubble.setPicture(nil, key: -1)
@@ -2270,8 +2287,12 @@ final class PlayerView: NSView {
     func selectAudioTrack(_ i: Int) {
         guard audioNames.indices.contains(i), i != audioChoice, let b = backend else { return }
         if let av = b as? AVPlayerPlayback, let g = av.audibleGroup, g.options.indices.contains(i) {
+            let before = av.audibleTrackID
             av.selectAudible(g.options[i])
-            audioChoice = i
+            audioChoice = i; startAudio = i
+            // the waveform follows the track heard: the old one goes now, the new one comes when the item names the new track
+            if let old = videoPeaks { old.watch(nil); old.stop(); videoPeaks = nil; controls.scrubber.wave = nil }
+            waveHold = before; hoverWave = false
         } else { onReopen?(i); return }
         flash(hud, audioNames[i])
     }
@@ -2295,7 +2316,7 @@ final class PlayerView: NSView {
     /// loop stays when it is the same file again (an audio-track change), not for another video.
     func carry(from old: PlayerView, loop: Bool) {
         controlsPinned = old.controlsPinned; infoPinned = old.infoPinned
-        if loop { abA = old.abA; abB = old.abB; aspect = old.aspect; quarter = old.quarter }      // reopened: the same video, so the same picture shape
+        if loop { abA = old.abA; abB = old.abB; aspect = old.aspect; quarter = old.quarter; turnBase = old.turnBase }      // reopened: the same video, so the same picture shape
     }
 
     private func applyChapterMarks() {
@@ -2487,7 +2508,9 @@ final class PlayerView: NSView {
                 // not on disk yet: join (or start) the download, and save when it lands; the window may have moved on to the file by then
                 if let self { self.flash(self.hud, L("Saving when the download finishes…"), width: 360) }
                 WebCache.fetch(page, title: self?.cacheTitle ?? "") { file in
-                    if let s = WebCache.saved(page), file != nil { run(s.file) } else { self?.saveNote(L("Couldn't download this video to save it"), in: win) }
+                    if let s = WebCache.saved(page), file != nil { run(s.file) }
+                    else if win == nil || !(win!.isVisible || win!.isMiniaturized) { NSSound.beep() }      // the window was closed and the download stopped with it: no HUD is left to say so
+                    else { self?.saveNote(L("Couldn't download this video to save it"), in: win) }
                 }
             }
         }
@@ -3072,6 +3095,22 @@ final class PlayerView: NSView {
         w.setFrame(f, display: true)
         turnBase?.left = w.frame
     }
+    /// The window back to the shape it had before the turn (a new video opens in its place: `carry` drops the turn, and `fitWindow` keeps the width).
+    func unturnWindow() {
+        // only a window this view turned and that still stands where the turn left it: one turned in full screen or PiP, or
+        // moved or resized since, keeps its frame and `fitWindow` shapes it
+        guard quarter % 2 == 1, aspect == nil, !pipOn(), let w = window, !w.styleMask.contains(.fullScreen), let base = turnBase, base.left == w.frame else { turnBase = nil; return }
+        var sz = base.size
+        let mid = base.mid
+        var r = NSRect(x: (mid.x - sz.width / 2).rounded(), y: (mid.y - sz.height / 2).rounded(), width: sz.width, height: sz.height)
+        if let vis = w.screen?.visibleFrame {
+            let k = min(1, vis.width / sz.width, vis.height / sz.height); sz = CGSize(width: (sz.width * k).rounded(), height: (sz.height * k).rounded())
+            r = NSRect(x: r.midX - sz.width / 2, y: r.midY - sz.height / 2, width: sz.width, height: sz.height)
+            r.origin.x = max(vis.minX, min(r.origin.x, vis.maxX - r.width)); r.origin.y = max(vis.minY, min(r.origin.y, vis.maxY - r.height))
+        }
+        w.contentAspectRatio = r.size; w.setFrame(r, display: true)
+        turnBase = nil
+    }
     func rotate(by q: Int) {
         if onAirPlayScreen { flash(hud, L("Rotation doesn't apply on AirPlay")); return }
         guard backend != nil, videoSize.width > 0, videoSize.height > 0 else { return }
@@ -3106,8 +3145,11 @@ final class PlayerView: NSView {
             if let p = l as? AVPlayerLayer { if p.videoGravity != g { p.videoGravity = g } }
             else if let d = l as? AVSampleBufferDisplayLayer { if d.videoGravity != g { d.videoGravity = g } }
             else { l.sublayers?.forEach(set); return }
-            // turned, the scrub layer carries the turn itself: its size, never its frame
-            if quarter != 0, l === scrubLayer { let bb = CGRect(origin: .zero, size: want.size); if l.bounds != bb { l.bounds = bb } }
+            // turned or zoomed, the scrub layer carries a transform: its size and position, never its frame
+            if (quarter != 0 || pictureZoom != 1), l === scrubLayer {
+                let bb = CGRect(origin: .zero, size: want.size), pos = CGPoint(x: self.bounds.midX, y: self.bounds.midY)     // as layout() puts it: the zoom and turn are in the transform
+                if l.bounds != bb { l.bounds = bb }; if l.position != pos { l.position = pos }
+            }
             else if l.frame != want { l.frame = want }
         }
         CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -3756,8 +3798,18 @@ final class Scrubber: NSView {
     private var pressed = false, optionPress = false
     var timeText = "0:00"                     // spoken value, e.g. "1:23 of 16:10"
     var progress: Double = 0 {
-        didSet { if abs(progress - oldValue) * Double(bounds.width) >= (wave == nil ? 0.5 : 1.5) { needsDisplay = true } }   // redraw only on a visible move (a waveform: a bar's width)
+        // redraw only on a visible move from what was last DRAWN (not from the last value set, or small steps never add up): a waveform
+        // when the bar that is the played edge changes; the two ends always
+        didSet {
+            if progress == drawnProgress { return }
+            if wave != nil, waveLength > 0 {
+                let n = max(1, Int((bounds.width - 12) / 3))
+                if Int((Double(n) * progress).rounded()) != drawnBar || progress == 0 || progress == 1 { needsDisplay = true }
+                else if hover != nil, abs(progress - drawnProgress) * Double(bounds.width) >= 0.5 { needsDisplay = true }   // the playhead line under the pointer moves by the point
+            } else if abs(progress - drawnProgress) * Double(bounds.width) >= 0.5 || progress == 0 || progress == 1 { needsDisplay = true }
+        }
     }
+    private var drawnProgress = -1.0, drawnBar = -1
     private var hover: CGFloat?
     /// Progress runs right-to-left in RTL languages (HIG: flip progress controls).
     private var rtl: Bool { userInterfaceLayoutDirection == .rightToLeft }
@@ -3804,6 +3856,7 @@ final class Scrubber: NSView {
 
     override func draw(_ r: NSRect) {
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        drawnProgress = progress; drawnBar = Int((Double(max(1, Int((bounds.width - 12) / 3))) * progress).rounded())
         if let wave, waveLength > 0 {
             // a bar every 3 points, as tall as the loudest moment it covers; the played ones filled with the bar's colour
             let left: CGFloat = 6, width = bounds.width - 12, n = max(1, Int(width / 3)), room = bounds.height - 4, mid = bounds.midY

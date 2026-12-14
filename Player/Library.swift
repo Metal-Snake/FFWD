@@ -14,7 +14,8 @@ import UniformTypeIdentifiers
 /// While the caret is in the search field, the player's keys without ⌘ are off (`typing`), so typing
 /// and the arrow keys stay in the list; a click on the video gives them back.
 final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate, NSSearchFieldDelegate, NSWindowDelegate, NSMenuItemValidation {
-    static let shared = Library()
+    static let shared: Library = { made = true; return Library() }()
+    private(set) static var made = false               // quitting asks, so it never builds the Library just to flush it
 
     struct Item: Codable {
         var path: String
@@ -73,6 +74,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     private var missing: Set<String> = []            // paths not on disk when last looked (dimmed); looked up off the main thread
     private var places: [String: Double] = [:]       // remembered positions by path, read once per `refresh`, not per row
     private var probing = false
+    private var noProbe: Set<String> = []             // paths whose file was not there when asked: asked again once it is
     let panel = LibraryPanel()
     private let table = LibraryTable()
     private let search = NSSearchField()
@@ -116,16 +118,16 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     // MARK: - Showing it
 
     /// View › Library: slides it out, or away again.
-    func toggle() { isOpen ? close() : open() }
+    func toggle() { if isOpen, waiting { waiting = false; settle(fallback: true) } else if isOpen { close() } else { open() } }
 
     func open(in target: PlayerWindowController? = nil) {
-        isOpen = true
+        isOpen = true; waiting = false
         refresh()
         settle(in: target, fallback: true)
     }
 
     func close() {
-        isOpen = false
+        isOpen = false; waiting = false
         detach(slide: true)
         floatingMade?.orderOut(nil)
     }
@@ -144,9 +146,10 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     /// With an edge chosen and no player window to attach to, `fallback` shows it in its own window for now.
     func settle(in target: PlayerWindowController? = nil, fallback: Bool = false) {
         guard isOpen else { return }
+        waiting = false
         let p = place
         setColumns(for: p)
-        let wc = p == .window ? nil : (target ?? playerWindow(dockable: true))
+        let wc = p == .window ? nil : (target.flatMap { $0.inPiP ? nil : $0 } ?? playerWindow(dockable: true))   // the small PiP window has no room for it
         if let wc, let w = wc.window {
             floatingMade?.orderOut(nil)
             // open already beside another player: it changes windows at once. The slide is for opening and closing, not for
@@ -296,7 +299,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     /// The player window changed size or place, or went into or out of full screen: the drawer keeps to its edge, or
     /// gives way to the panel inside the window where there is no room for it.
     @objc private func playerMoved(_ n: Notification) {
-        guard isOpen, let w = n.object as? NSWindow, w === dockedIn?.window else { return }
+        guard isOpen, let w = n.object as? NSWindow, w === dockedIn?.window, dockedIn?.inPiP != true else { return }   // `pipChanged` moves it off a PiP window
         if n.name == NSWindow.willEnterFullScreenNotification { hideDrawer(animated: false); return }
         if n.name == NSWindow.didResizeNotification, !inside, fits(place, beside: w), let d = drawerMade, d.parent === w {
             put(d, at: drawerFrame(place, beside: w)); return
@@ -304,7 +307,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(resettle), object: nil)
         perform(#selector(resettle), with: nil, afterDelay: n.name == NSWindow.didMoveNotification ? 0.3 : 0)
     }
-    @objc private func resettle() { if let wc = dockedIn { settle(in: wc) } }
+    @objc private func resettle() { if let wc = dockedIn, !wc.inPiP { settle(in: wc) } }
 
     // MARK: - Pulling it off and snapping it back (owner, 2026-12-13)
 
@@ -414,11 +417,23 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         guard let w = n.object as? NSWindow else { return }
         if w === floatingMade, isOpen, dockedIn == nil { isOpen = false; return }   // its own close button
         guard isOpen, w === dockedIn?.window else { return }
+        if inside { dockedIn?.dockLibrary(nil, at: place, animated: false) }     // out of the closing window's view
         hideDrawer(animated: false); inside = false; dockedIn = nil
-        DispatchQueue.main.async { [weak self] in self?.settle() }       // into another player window, if there is one
+        DispatchQueue.main.async { [weak self] in self?.settleOrWait() }               // into another player window, if there is one
     }
     /// A player window went into or out of Picture in Picture: the small window has no room for the panel.
-    func pipChanged() { if isOpen { settle() } }
+    func pipChanged() {
+        guard isOpen else { return }
+        if dockedIn?.inPiP == true { detach() }             // the small window has no room: off it, and on to another player if there is one
+        settleOrWait()
+    }
+    /// Open, but with no player window to sit beside (its only one closed or went into Picture in Picture): nothing is
+    /// shown, no window of its own appears unasked, and it comes back with the next player window. ⌘L then shows it.
+    private var waiting = false
+    private func settleOrWait() {
+        guard isOpen else { return }
+        if place == .window || playerWindow(dockable: true) != nil { waiting = false; settle(fallback: place == .window) } else { waiting = true }
+    }
 
     /// The player window a Library file goes into, or the panel docks in: the one in Picture in Picture (playing only),
     /// else the front one (a blank one included).
@@ -455,7 +470,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         if table.numberOfRows > 0 { table.selectRowIndexes([0], byExtendingSelection: false); table.scrollRowToVisible(0) }
     }
     func focusPlayer() {
-        guard let wc = dockedIn ?? playerWindow(), let w = wc.window else { return }
+        guard let wc = keyTarget(), let w = wc.window else { return }
         if let own = panel.window, own !== w { own.makeFirstResponder(nil) }    // or `typing` still says the caret is in the search field
         w.makeFirstResponder(wc.view); w.makeKey()
     }
@@ -479,7 +494,9 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         }
     }
     /// A key the Library has no use for goes to the video it would play into.
-    func sendToPlayer(_ e: NSEvent) { playerWindow()?.view.keyDown(with: e) }
+    func sendToPlayer(_ e: NSEvent) { keyTarget()?.view.keyDown(with: e) }
+    /// The same window its files play into, so Space after Return acts on the video just started.
+    func keyTarget() -> PlayerWindowController? { playerWindow() }
 
     // MARK: - The panel
 
@@ -546,8 +563,8 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         table.columnAutoresizingStyle = .noColumnAutoresizing                 // `fitColumns` gives the name what is left
         table.dataSource = self; table.delegate = self
         table.target = self; table.doubleAction = #selector(playClicked(_:))
-        table.onDelete = { [weak self] in self?.removeSelected(nil) }
-        table.onReturn = { [weak self] in self?.playSelected(nil) }
+        table.onDelete = { [weak self] in self?.byKey = true; self?.removeSelected(nil); self?.byKey = false }
+        table.onReturn = { [weak self] in self?.byKey = true; self?.playSelected(nil); self?.byKey = false }
         table.registerForDraggedTypes([.fileURL])
         table.setDraggingSourceOperationMask(.copy, forLocal: false)
         table.setAccessibilityLabel(L("Library"))
@@ -658,29 +675,69 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     // MARK: - The list
 
     private func load() {
-        guard let d = try? Data(contentsOf: Self.file), let saved = try? JSONDecoder().decode([Item].self, from: d) else { return }
+        let f = Self.file
+        guard FileManager.default.fileExists(atPath: f.path) else { return }
+        guard let d = try? Data(contentsOf: f), let saved = try? JSONDecoder().decode([Item].self, from: d) else {
+            // unreadable: keep it beside, so the first save does not overwrite the user's list (an older such copy goes to the Trash)
+            let aside = f.deletingLastPathComponent().appendingPathComponent("Library (unreadable).json")
+            if FileManager.default.fileExists(atPath: aside.path) { try? FileManager.default.trashItem(at: aside, resultingItemURL: nil) }
+            if (try? FileManager.default.moveItem(at: f, to: aside)) == nil { keepFile = true }   // could not: never write over it
+            return
+        }
         items = saved
         probeDurations()
     }
 
+    private var keepFile = false                       // Library.json is unreadable and could not be moved away: not written
     private func save() {
+        guard !keepFile else { return }
         let f = Self.file, snapshot = items
         Self.disk.async {
             try? FileManager.default.createDirectory(at: f.deletingLastPathComponent(), withIntermediateDirectories: true)
             if let d = try? JSONEncoder().encode(snapshot) { try? d.write(to: f, options: .atomic) }
         }
     }
-    private static let disk = DispatchQueue(label: "ffwd.library", qos: .utility)
-
-    /// Files (folders become their videos, as a drop on a player does), each once.
-    func add(_ urls: [URL]) {
-        var have = Set(items.map(\.path))
+    private static let disk = DispatchQueue(label: "ffwd.library", qos: .utility)         // writes only
+    private static let scan = DispatchQueue(label: "ffwd.library.scan", qos: .utility)   // asks the disk about files: may hang on a dead volume, so never the writes' queue
+    /// Blocks until every queued write is on disk (the app is quitting).
+    /// Adds still being read from the disk are finished here first (their main-thread step would never run once the app quits).
+    func flush() {
+        let waiting = adding; adding = []
+        for (_, urls) in waiting { apply(Self.items(in: urls)) }
+        Self.disk.sync {}
+    }
+    private static let addQ = DispatchQueue(label: "ffwd.library.add", qos: .userInitiated)   // not `scan`: a refresh stuck on a dead volume must not hold up an add
+    private var adding: [(Int, [URL])] = [], addTurn = 0
+    private static func items(in urls: [URL]) -> [Item] {
+        var seen = Set<String>(), found: [Item] = []
         for u in Playlist.expand(urls) where u.isFileURL {
             let p = u.standardizedFileURL.path
-            guard have.insert(p).inserted else { continue }
-            items.append(Item(path: p, bookmark: try? u.bookmarkData(), duration: nil, added: Date()))
+            guard seen.insert(p).inserted else { continue }
+            found.append(Item(path: p, bookmark: try? u.bookmarkData(), duration: nil, added: Date()))
         }
+        return found
+    }
+    private func apply(_ found: [Item]) {
+        var have = Set(items.map(\.path))
+        for i in found where have.insert(i.path).inserted { items.append(i) }
         save(); reload(); probeDurations()
+    }
+
+    /// Files (folders become their videos, as a drop on a player does), each once.
+    /// Folder walking and bookmarks happen off the main thread (a big or network folder must not stall the window); the
+    /// items are added there in the order the calls came, each path once.
+    func add(_ urls: [URL]) {
+        addTurn += 1
+        let turn = addTurn
+        adding.append((turn, urls))
+        Self.addQ.async { [weak self] in
+            let found = Self.items(in: urls)
+            DispatchQueue.main.async {
+                guard let self, let k = self.adding.firstIndex(where: { $0.0 == turn }) else { return }   // gone from the list: quitting took it
+                self.adding.remove(at: k)
+                self.apply(found)
+            }
+        }
     }
 
     /// What changes behind the list's back: which files are still there (and where a moved one went, by its bookmark)
@@ -692,7 +749,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         }
         reload()
         let snapshot = items
-        Self.disk.async { [weak self] in
+        Self.scan.async { [weak self] in
             var gone: Set<String> = [], moved: [String: (String, Data?)] = [:]
             for i in snapshot where !FileManager.default.fileExists(atPath: i.path) {
                 var stale = false
@@ -705,6 +762,8 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
                 guard let self else { return }
                 for j in self.items.indices { if let m = moved[self.items[j].path] { self.items[j].path = m.0; self.items[j].bookmark = m.1 } }
                 if !moved.isEmpty { self.save() }
+                let back = self.noProbe.subtracting(gone)          // files that were away and are here now: measure them
+                if !back.isEmpty { self.noProbe.subtract(back); self.probeDurations() }
                 guard gone != self.missing || !moved.isEmpty else { return }
                 self.missing = gone
                 self.reload()
@@ -714,7 +773,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
 
     /// Rebuild `shown` from the search and the sort, keeping the selection. Asks the disk nothing.
     private func reload() {
-        let selected = Set(table.selectedRowIndexes.compactMap { shown.indices.contains($0) ? items[shown[$0]].path : nil })
+        let selected = Set(table.selectedRowIndexes.compactMap { shown.indices.contains($0) && items.indices.contains(shown[$0]) ? items[shown[$0]].path : nil })   // `shown` can be stale after the list changed
         let q = search.stringValue.trimmingCharacters(in: .whitespaces)
         var idx = Array(items.indices)
         if !q.isEmpty { idx = idx.filter { items[$0].url.lastPathComponent.localizedCaseInsensitiveContains(q) } }
@@ -749,14 +808,15 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
 
     /// Each duration once, one file at a time in the background (AVFoundation where it plays the file, else libavformat).
     private func probeDurations() {
-        guard !probing, let i = items.firstIndex(where: { $0.duration == nil }) else { return }
+        guard !probing, let i = items.firstIndex(where: { $0.duration == nil && !noProbe.contains($0.path) }) else { return }
         probing = true
         let url = items[i].url, path = items[i].path
         Task { @MainActor [weak self] in
             let d = await Self.duration(of: url)
             guard let self else { return }
             self.probing = false
-            if let j = self.items.firstIndex(where: { $0.path == path && $0.duration == nil }) {
+            if d == nil { self.noProbe.insert(path) }          // an unmounted drive or a file still arriving is not "couldn't tell"
+            else if let j = self.items.firstIndex(where: { $0.path == path && $0.duration == nil }) {
                 self.items[j].duration = d; self.save()
                 if let r = self.shown.firstIndex(of: j) { self.table.reloadData(forRowIndexes: IndexSet(integer: r), columnIndexes: IndexSet(self.table.tableColumns.indices)) }
             }
@@ -764,9 +824,9 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         }
     }
 
-    private static func duration(of url: URL) async -> Double {
-        await Task.detached(priority: .utility) {
-            guard FileManager.default.fileExists(atPath: url.path) else { return 0.0 }
+    private static func duration(of url: URL) async -> Double? {      // nil: the file is not there; 0: there, and unreadable
+        await Task.detached(priority: .utility) { () async -> Double? in
+            guard FileManager.default.fileExists(atPath: url.path) else { return nil }
             let a = AVURLAsset(url: url)
             if (try? await a.load(.isPlayable)) == true, let d = try? await a.load(.duration), d.seconds.isFinite, d.seconds > 0 { return d.seconds }
             var c: UnsafeMutablePointer<AVFormatContext>?
@@ -852,6 +912,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        if menu === table.menu { contextUp = true }
         if menu === table.headerView?.menu {
             for col in table.tableColumns where col.identifier.rawValue != "name" {          // the name always shows
                 let m = menu.addItem(withTitle: col.title, action: #selector(toggleColumn(_:)), keyEquivalent: "")
@@ -915,10 +976,15 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     }
 
     /// The rows a menu or command acts on: the clicked row (with the selection if it is part of it), else the selection.
+    /// `clickedRow` is only meant for the click's own action: after arrow keys it is still the old click, so a key press
+    /// (Return, Delete, a key equivalent) uses the selection. Rows past the end of `shown` (a search shrank it) are dropped.
+    private var contextUp = false                      // the rows' context menu is open, or its item is being carried out
+    func menuDidClose(_ menu: NSMenu) { if menu === table.menu { DispatchQueue.main.async { [weak self] in self?.contextUp = false } } }   // after the chosen item's action
+    private var byKey = false                          // Return or Delete in the list is running: the selection, not an old click
     private func clickedRows() -> IndexSet {
-        let c = table.clickedRow
-        if c >= 0 { return table.selectedRowIndexes.contains(c) ? table.selectedRowIndexes : IndexSet(integer: c) }
-        return table.selectedRowIndexes
+        let c = byKey || !contextUp ? -1 : table.clickedRow       // the clicked row counts only for the row menu it opened
+        let rows = c >= 0 && shown.indices.contains(c) ? (table.selectedRowIndexes.contains(c) ? table.selectedRowIndexes : IndexSet(integer: c)) : table.selectedRowIndexes
+        return rows.filteredIndexSet { shown.indices.contains($0) }
     }
 
     @objc private func reveal(_ s: Any?) {
@@ -933,7 +999,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     var sheetHost: NSWindow? { panel.window.map { $0 === drawerMade ? ($0.parent ?? $0) : $0 } }
 
     @objc func addFiles(_ s: Any?) {
-        if !isOpen { open() }
+        if !isOpen { open() } else if waiting { toggle() }    // open but out of sight (no player to sit beside): shown first, for its sheet
         guard let w = sheetHost else { return }
         openPanel.beginSheetModal(for: w) { [weak self] r in if r == .OK { self?.add(self?.openPanel.urls ?? []) } }
     }
@@ -953,12 +1019,14 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     /// Asks first: the list is the user's work, but the files themselves are never touched.
     @objc private func clearAll(_ s: Any?) {
         guard !items.isEmpty else { return }
+        if isOpen, waiting { toggle() }
         let a = NSAlert()
         a.messageText = L("Remove all files from the Library?")
         a.informativeText = L("The files themselves are not deleted.")
         a.addButton(withTitle: L("Clear All")); a.addButton(withTitle: L("Cancel"))
         let done: (NSApplication.ModalResponse) -> Void = { [weak self] r in
             guard r == .alertFirstButtonReturn, let self else { return }
+            self.table.deselectAll(nil); self.shown = []          // reload() reads the old rows' selection
             self.items = []; self.save(); self.reload()
         }
         if let w = sheetHost, isOpen { a.beginSheetModal(for: w, completionHandler: done) } else { done(a.runModal()) }
@@ -1081,7 +1149,7 @@ final class LibraryPanel: NSView {
         return super.performKeyEquivalent(with: e)
     }
     /// A pinch over the Library is the player's, as it is over the picture.
-    override func magnify(with e: NSEvent) { if let v = Library.shared.playerWindow()?.view { v.magnify(with: e) } else { super.magnify(with: e) } }
+    override func magnify(with e: NSEvent) { if let v = Library.shared.keyTarget()?.view { v.magnify(with: e) } else { super.magnify(with: e) } }
     private let effect = NSVisualEffectView()
     private let shade = NSView()
     var onDrop: (([URL]) -> Void)?

@@ -138,10 +138,35 @@ final class AddOnsPane: NSViewController {
             a.beginSheetModal(for: view.window!) { r in if r == .alertFirstButtonReturn { NSWorkspace.shared.open(URL(string: "https://handbrake.fr/downloads2.php")!) } }
             return
         }
-        let cmd = HandBrake.executable == nil ? "install" : "upgrade"
-        let script = FileManager.default.temporaryDirectory.appendingPathComponent("ffwd-handbrake.command")
-        try? "#!/bin/zsh\n\(brew) \(cmd) handbrake\necho\necho 'Done. You can close this window.'\n".write(to: script, atomically: true, encoding: .utf8)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+        // "upgrade" only for a copy Homebrew owns (under its prefix or a Cellar link); a hand-placed one is not brew's to update
+        let cmd: String
+        if let exe = HandBrake.executable {
+            let real = URL(fileURLWithPath: exe).resolvingSymlinksInPath().path
+            guard real.hasPrefix("/opt/homebrew/") || real.contains("/Cellar/") else {
+                let a = NSAlert(); a.messageText = L("This copy of HandBrake wasn't installed with Homebrew")
+                a.informativeText = String(format: L("FFWD found HandBrakeCLI at %@, which Homebrew doesn't manage, so it can't update it. Download the new version from HandBrake's site and replace that file."), exe)
+                a.addButton(withTitle: L("Open HandBrake’s Downloads")); a.addButton(withTitle: L("Install with Homebrew")); a.addButton(withTitle: L("Cancel"))
+                a.beginSheetModal(for: view.window!) { [weak self] r in
+                    if r == .alertFirstButtonReturn { NSWorkspace.shared.open(URL(string: "https://handbrake.fr/downloads2.php")!) }
+                    else if r == .alertSecondButtonReturn { self?.runBrew(brew, "install") }
+                }
+                return
+            }
+            cmd = "upgrade"
+        } else { cmd = "install" }
+        runBrew(brew, cmd)
+    }
+    private func runBrew(_ brew: String, _ cmd: String) {
+        // a fresh name each time; the script removes itself when it has run
+        let script = FileManager.default.temporaryDirectory.appendingPathComponent("ffwd-handbrake-\(UUID().uuidString).command")
+        do {
+            try "#!/bin/zsh\n\(brew) \(cmd) handbrake\necho\necho 'Done. You can close this window.'\nrm -f \"$0\"\n".write(to: script, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+        } catch {
+            try? FileManager.default.removeItem(at: script)
+            let a = NSAlert(); a.messageText = L("Couldn't set up the install step"); a.informativeText = error.localizedDescription
+            a.beginSheetModal(for: view.window!); return
+        }
         NSWorkspace.shared.open(script)       // Terminal runs it where the user can see it
         for d in [10.0, 30, 60, 120, 300] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in self?.refresh() } }
     }

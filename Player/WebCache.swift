@@ -137,6 +137,7 @@ enum WebCache {
     /// A whole copy at `dest`, made beside it first (on one APFS disk it shares the original's storage until either changes).
     static func copy(_ src: URL, to dest: URL) throws {
         let fm = FileManager.default, tmp = dest.deletingLastPathComponent().appendingPathComponent(".ffwd-\(UUID().uuidString).\(dest.pathExtension)")
+        TempFiles.note(tmp); defer { TempFiles.done(tmp) }
         do {
             try fm.copyItem(at: src, to: tmp)
             if fm.fileExists(atPath: dest.path) { _ = try fm.replaceItemAt(dest, withItemAt: tmp) } else { try fm.moveItem(at: tmp, to: dest) }
@@ -162,7 +163,10 @@ enum WebCache {
     static func isDownloading(_ page: URL) -> Bool { running { $0[key(page)] != nil } }
     static func cancel(_ page: URL) {
         let k = key(page)
-        DispatchQueue.main.async { waiters[k] = nil }
+        DispatchQueue.main.async {                                      // every waiter hears "no file", so a pending Save Video As never hangs
+            let ws = waiters.removeValue(forKey: k) ?? []
+            ws.forEach { $0(nil) }
+        }
         stop(running { $0.removeValue(forKey: k) })
     }
     static func cancelAll() { running { d in let ps = Array(d.values); d.removeAll(); return ps }.forEach(stop) }

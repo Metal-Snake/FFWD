@@ -72,6 +72,8 @@ final class AVPlayerPlayback: Playback {
     private var savedLegible: AVMediaSelectionOption?
     /// The audio tracks (several in one file), so a suspend/revive keeps the chosen one.
     var audibleGroup: AVMediaSelectionGroup?
+    /// The file track ID of the sound being played (nil until the item says).
+    var audibleTrackID: Int32? { player.currentItem?.tracks.first { $0.isEnabled && $0.assetTrack?.mediaType == .audio }?.assetTrack?.trackID }
     private var savedAudible: AVMediaSelectionOption?
     func selectAudible(_ o: AVMediaSelectionOption) {
         guard let g = audibleGroup else { return }
