@@ -84,7 +84,6 @@
 "Default Aspect Ratio" = "默认宽高比";
 "Default Microphone" = "默认麦克风";
 "Default Subtitle Size" = "默认字幕大小";
-"Default: macOS shows HDR video with your screen's extra brightness. Vivid: FFWD maps HDR itself for brighter mid-tones and fuller colour, and shows standard video with deeper shadows and richer colour." = "默认：macOS 以屏幕的额外亮度显示 HDR 视频。鲜艳：FFWD 自行映射 HDR，使中间调更亮、色彩更饱满，并以更深的阴影和更丰富的色彩显示标准视频。";
 "Delete" = "删除";
 "Delete Clip" = "删除片段";
 "Discard this recording and record again" = "放弃此录音并重新录制";
@@ -127,6 +126,7 @@
 "Gestures and Controls Off" = "手势和控制已关闭";
 "Gestures and Controls On" = "手势和控制已打开";
 "HDR" = "HDR";
+"HDR video:" = "HDR 视频：";
 "HDR: Default" = "HDR：默认";
 "HDR: Vivid" = "HDR：鲜艳";
 "Heavy" = "特粗";
@@ -232,7 +232,6 @@
 "Picture in Picture" = "画中画";
 "Picture in Picture Off" = "画中画已关闭";
 "Picture in Picture needs a video with a picture" = "画中画需要带画面的视频";
-"Picture:" = "画面：";
 "Picture: Fill" = "画面：填充";
 "Picture: Fit" = "画面：适应";
 "Picture: Stretch" = "画面：拉伸";
@@ -381,8 +380,6 @@
 "Trim to Selection" = "修剪到所选部分";
 "Turn Gestures and Controls Off" = "关闭手势和控制";
 "Turn Gestures and Controls On" = "打开手势和控制";
-"Turn Vivid Off" = "关闭鲜艳";
-"Turn Vivid On" = "打开鲜艳";
 "Turn on subtitles when a video has them" = "视频有字幕时自动打开";
 "Turn subtitles on first" = "请先开启字幕";
 "Uncheck All" = "全部取消勾选";

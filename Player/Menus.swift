@@ -32,7 +32,7 @@ enum MainMenu {
     static func titleHDRItems() {
         func walk(_ m: NSMenu?) {
             for i in m?.items ?? [] {
-                if (i.representedObject as? Command)?.action == .toggleHDRMode { i.title = HDRMode.current == .vivid ? L("Turn Vivid Off") : L("Turn Vivid On"); i.state = .off }
+                if (i.representedObject as? Command)?.action == .toggleHDRMode { i.title = L("Next Picture Mode"); i.state = .off }
                 walk(i.submenu)
             }
         }
@@ -101,7 +101,7 @@ enum MainMenu {
               dynamic(file, "Open Recent")
               add(file, rows(.openMostRecent)) },
             { add(file, rows(.addSubtitleFile)) },
-            { add(file, rows(.closeWindow))
+            { add(file, rows(.closeWindow, .saveWebVideo, .editAudio, .exportAudio))
               item(file, L("Save…"), #selector(RecorderWindowController.saveDocument(_:)), "s", [.command]) },
         ])
 
@@ -125,7 +125,9 @@ enum MainMenu {
         // View
         let view = submenu(main, L("View"))
         group(view, [
-            { add(view, rows(.toggleFullScreen, .zoomIn, .zoomOut, .zoomReset, .videoFit, .toggleHDRMode))
+            { add(view, rows(.toggleFullScreen, .zoomIn, .zoomOut, .zoomReset, .videoFit))
+              dynamic(view, "Picture")                              // Default, Vivid and the presets, ticked; Next Picture Mode is the table's row
+              add(view, rows(.toggleHDRMode))
               let aspectItem = NSMenuItem(title: L("Aspect Ratio"), action: nil, keyEquivalent: "")
               let aspect = NSMenu(title: "Aspect Ratio")
               aspectItem.submenu = aspect
@@ -138,7 +140,7 @@ enum MainMenu {
               ])
               add(view, rows(.pictureInPicture, .airPlay))
               dynamic(view, "Stream Quality") },
-            { add(view, rows(.toggleController, .pinControlBar, .togglePlaylist, .toggleInfo, .pinInfo))
+            { add(view, rows(.toggleController, .pinControlBar, .toggleSeekWave, .togglePlaylist, .toggleInfo, .pinInfo))
               dynamic(view, "Subtitles")
               add(view, rows(.toggleSubtitles, .cycleSubtitles)) },
             { add(view, rows(.subtitleDelayEarlier, .subtitleDelayLater, .resetSubtitleDelay)) },
@@ -225,6 +227,7 @@ enum MainMenu {
         case .openFile, .openMostRecent, .showHelp, .newRecording, .openURL, .checkForUpdates: sel = #selector(AppDelegate.performCommand(_:)); target = app
         case .trimRecording: sel = #selector(RecorderWindowController.trim(_:))
         case .splitRecording: sel = #selector(RecorderWindowController.split(_:))
+        case .exportAudio: sel = #selector(RecorderWindowController.exportAudio(_:))     // the player's for an audio file, the edit window's own
         default: sel = #selector(PlayerView.performShortcutItem(_:))
         }
         let i = NSMenuItem(title: title, action: sel, keyEquivalent: e.row.key)
@@ -274,6 +277,10 @@ extension ShortcutAction {
 
 // MARK: - Open Recent, Subtitles (dynamic menus), Help
 
+extension AppDelegate {
+    @objc func choosePictureMode(_ sender: NSMenuItem) { Picture.index = sender.tag }
+    @objc func editPicturePresets(_ sender: Any?) { SettingsWindowController.shared.showWindow(nil); SettingsWindowController.shared.select(tab: 4) }
+}
 extension AppDelegate: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
@@ -295,6 +302,14 @@ extension AppDelegate: NSMenuDelegate {
             }
             menu.addItem(.separator())
             menu.addItem(withTitle: L("Clear Menu"), action: #selector(clearRecents(_:)), keyEquivalent: "").target = self
+        } else if menu.title == "Picture" {
+            for (n, t) in Picture.titles.enumerated() {
+                if n == 2 { menu.addItem(.separator()) }
+                let i = menu.addItem(withTitle: t, action: #selector(choosePictureMode(_:)), keyEquivalent: "")
+                i.target = self; i.tag = n; i.state = n == Picture.index ? .on : .off
+            }
+            menu.addItem(.separator())
+            menu.addItem(withTitle: L("Edit Presets…"), action: #selector(editPicturePresets(_:)), keyEquivalent: "").target = self
         } else if menu.title == "Sound Output" {
             fillSoundOutputMenu(menu)
         } else if ["Subtitles", "Audio Track", "Chapters", "Stream Quality"].contains(menu.title) {
@@ -365,10 +380,13 @@ extension AppDelegate: NSMenuDelegate {
     }
 
     /// Help › Submit Bug Report… (owner 2026-12-12): a new GitHub issue with the FFWD and macOS versions filled in, plus a report
-    /// file (`Diagnostics.makeReport`: FFWD's hang and quit records, macOS's crash reports for FFWD) shown in Finder for the user
+    /// file (`Diagnostics.makeReport`: the open videos, the sound devices, FFWD's hang and quit records, macOS's crash reports for FFWD) shown in Finder for the user
     /// to read and drag into the issue. Nothing leaves the Mac until they attach it and submit in the browser.
     @objc func submitBugReport(_ s: Any?) {
-        let v = Diagnostics.versions(), report = Diagnostics.makeReport()
+        Task { @MainActor in self.submitBugReport(video: await VideoReport.text()) }
+    }
+    private func submitBugReport(video: String) {
+        let v = Diagnostics.versions(), report = Diagnostics.makeReport(video: video)
         let attach = report == nil ? "" : "\n**Report file** (FFWD put it in Finder; drag \(report!.lastPathComponent) here)\n\n"
         let body = "**What happened**\n\n\n**What you expected**\n\n\n**Steps to reproduce**\n1. \n\n**File type** (e.g. MKV, MP4; please don't attach private videos)\n\n\(attach)\n---\n\(v.app), \(v.os), \(v.model)"
         var c = URLComponents(string: "https://github.com/Mstormer/FFWD/issues/new")!
@@ -536,12 +554,18 @@ final class HelpWindow: NSWindowController {
             + "It shapes FFWD's own window and full screen, and so what Screen Mirroring shows; an AirPlay screen always shows the picture whole (macOS has no setting for it).", attributes: b))
 
         heading("HDR Video")
-        paragraph(NSAttributedString(string: "Settings › General › Picture sets how video looks, HDR10, HLG and HDR10+ included; View › Turn Vivid On/Off (\(shortcutLabel(.toggleHDRMode))) switches it while a video plays. "
+        paragraph(NSAttributedString(string: "Settings › Appearance › Picture sets how video looks, HDR10, HLG and HDR10+ included; View › Next Picture Mode (\(shortcutLabel(.toggleHDRMode))) steps through Default, Vivid and the presets made in Settings › Appearance (sliders for brightness, contrast, saturation, gamma and hue), and View › Picture lists them. Either changes the picture while a video plays. "
             + "Default: macOS shows it with your screen's extra brightness. Vivid: FFWD maps it itself. On a normal screen mid-tones come out brighter and colours fuller; "
             + "on an HDR screen bright highlights are fitted to what the screen can show. Vivid also shows standard video with the 2.4 curve films are graded for: deeper shadows and richer colour. Files macOS plays itself look the same either way (rotated, with built-in captions, web addresses, AirPlay).", attributes: b))
 
+        heading("Audio Files")
+        paragraph(NSAttributedString(string: "An audio file shows its cover when it has one. Pointing at the seek bar shows the waveform around that moment in place of a picture, and ⌥-click on the seek bar (or View › Waveform Seek Bar) draws the bar itself as the file's waveform, filled as it plays. "
+            + "File › Edit Audio… (\(shortcutLabel(.editAudio))) opens the file in the recorder's editor: trim, split, delete, and a Volume slider for the selection, the clip under the playhead or the whole file "
+            + "(up to +12 dB, down to Off). File › Export Audio As… (\(shortcutLabel(.exportAudio))) saves it as M4A, MP3, Ogg or WAV. Both work on a copy: the file itself is never changed, "
+            + "and a save over it is refused. Sound with more than two channels is mixed to stereo there, and rates above 48 kHz are brought down to it.", attributes: b))
+
         heading("Loop, Picture in Picture and AirPlay")
-        paragraph(NSAttributedString(string: "Loop repeats the video; A-B Loop sets a start, then an end, then clears. Picture in Picture makes the player window small and keeps it above everything, with all its gestures and controls "
+        paragraph(NSAttributedString(string: "Loop repeats the video; A-B Loop sets a start, then an end, then clears; both show as red lines on the seek bar. Picture in Picture makes the player window small and keeps it above everything, with all its gestures and controls "
             + "(point at it for ✕, which puts it back as does a double-click, and for the touch button, which switches gestures and controls off so nothing is set off by accident). AirPlay is macOS's own player's: a file FFWD plays itself (MP4, MOV, M4V) shows an AirPlay button on the bar and is reopened through it "
             + "at the same second when you ask; the next videos in a playlist stay on the AirPlay screen, where the TV's own volume applies; Matroska, AVI and other formats FFWD decodes itself can't use it (use the Mac's Screen Mirroring).", attributes: b))
 

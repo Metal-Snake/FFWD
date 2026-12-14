@@ -20,6 +20,9 @@ enum ShortcutAction: String, CaseIterable, Codable {
     case cycleAspect, setAspect, customAspect, resetAspect
     case toggleHDRMode
     case zoomIn, zoomOut, zoomReset
+    case saveWebVideo
+    case editAudio, exportAudio
+    case toggleSeekWave
 
     var title: String {
         switch self {
@@ -68,6 +71,10 @@ enum ShortcutAction: String, CaseIterable, Codable {
         case .nextChapter: return "Next chapter"
         case .previousChapter: return "Previous chapter"
         case .screenshot: return "Screenshot"
+        case .saveWebVideo: return "Save video as…"
+        case .editAudio: return "Edit audio"
+        case .toggleSeekWave: return "Waveform seek bar (audio files)"
+        case .exportAudio: return "Export audio as…"
         case .openURL: return "Open URL…"
         case .searchSubtitles: return "Search online subtitles…"
         case .toggleLoop: return "Loop"
@@ -81,7 +88,7 @@ enum ShortcutAction: String, CaseIterable, Codable {
         case .setAspect: return "Set aspect ratio"
         case .customAspect: return "Custom aspect ratio…"
         case .resetAspect: return "Default aspect ratio"
-        case .toggleHDRMode: return "Vivid on/off"
+        case .toggleHDRMode: return "Next picture mode"
         case .zoomIn: return "Bigger (window, then zoom)"
         case .zoomOut: return "Smaller (zoom, then window)"
         case .zoomReset: return "Whole picture"
@@ -134,6 +141,12 @@ enum ShortcutAction: String, CaseIterable, Codable {
 
     /// Keyboard window size and picture zoom, as pinch does (owner 2026-12-12; the migration to version 11 adds them).
     var addedInZoom: Bool { [.zoomIn, .zoomOut, .zoomReset].contains(self) }
+    /// Save Video As… (owner 2026-12-13): a web video's saved copy, kept wherever the user chooses.
+    var addedInSaveVideo: Bool { self == .saveWebVideo }
+    /// Edit Audio and Export Audio As… for a sound-only file (owner 2026-12-13).
+    var addedInAudioEdit: Bool { self == .editAudio || self == .exportAudio }
+    /// The seek bar as a waveform for audio files (owner 2026-12-13): no key, also ⌥-click on the bar.
+    var addedInSeekWave: Bool { self == .toggleSeekWave }
 
     /// The commands of the audio recorder window.
     var isRecorder: Bool { self == .trimRecording || self == .splitRecording }
@@ -229,7 +242,7 @@ final class Shortcuts {
             row(.videoFit, "f", shift),
             row(.cycleAspect, "e"), row(.resetAspect, ""), row(.customAspect, "")] + AspectRatio.presets.map { row(.setAspect, "", 0, $0.ratio) } + [
             row(.toggleHDRMode, "h", shift),
-            row(.zoomIn, "=", cmd), row(.zoomOut, "-", cmd), row(.zoomReset, "0", cmd),
+            row(.zoomIn, "=", cmd), row(.zoomOut, "-", cmd), row(.zoomReset, "0", cmd), row(.saveWebVideo, "s", cmd | shift), row(.editAudio, "e", cmd), row(.exportAudio, "e", cmd | shift), row(.toggleSeekWave, ""),
             row(.cycleSubtitles, "c", shift), row(.subtitlesLarger, "="), row(.subtitlesSmaller, "-"), row(.resetSubtitleSize, "0"),
             row(.checkForUpdates, ""),                 // no default key: the row only puts the command in the table, where a key can be added
         ]
@@ -254,7 +267,7 @@ final class Shortcuts {
     /// The keys the table had of its own before 0.2.10 (plus C and ?, new then). Every other default key was built
     /// into the player until the table took them over.
     /// The table version the last migration step brings a saved table to; a fresh table starts there.
-    private static let currentVersion = 12
+    private static let currentVersion = 15
 
     private static let tableOnlyKeys: Set<String> = ["v", "a", "s", "z", "x", "d", "r", "c", "?"]
 
@@ -321,6 +334,12 @@ final class Shortcuts {
                 for def in Shortcuts.defaults where (def.key == "q" || def.key == "w") && def.modifiers == 0
                     && !merged.contains(where: { $0.key == def.key && $0.modifiers == 0 }) { merged.append(def) }
             }
+            // Version 13 (owner 2026-12-13): Save Video As…, added once: on ⇧⌘S where that is free, else with no key
+            step(13) { merged in Shortcuts.addNewCommands(to: &merged) { $0.addedInSaveVideo } }
+            // Version 14 (owner 2026-12-13): Edit Audio on ⌘E and Export Audio As… on ⇧⌘E, added once where the keys are free
+            step(14) { merged in Shortcuts.addNewCommands(to: &merged) { $0.addedInAudioEdit } }
+            // Version 15 (owner 2026-12-13): Waveform Seek Bar, added once with no key
+            step(15) { merged in Shortcuts.addNewCommands(to: &merged) { $0.addedInSeekWave } }
         } else {
             items = Shortcuts.defaults
             ud.set(Self.currentVersion, forKey: "shortcutsVersion")
@@ -410,6 +429,10 @@ final class Shortcuts {
         case .nextChapter: return L("Next Chapter")
         case .previousChapter: return L("Previous Chapter")
         case .screenshot: return L("Save Screenshot")
+        case .saveWebVideo: return L("Save Video As…")
+        case .editAudio: return L("Edit Audio…")
+        case .toggleSeekWave: return L("Waveform Seek Bar")
+        case .exportAudio: return L("Export Audio As…")
         case .openURL: return L("Open URL…")
         case .searchSubtitles: return L("Search Online Subtitles…")
         case .toggleLoop: return L("Loop")
@@ -419,7 +442,7 @@ final class Shortcuts {
         case .pinInfo: return L("Pin Info")
         case .pinControlBar: return L("Pin Controls")
         case .videoFit: return L("Picture: Fit")
-        case .toggleHDRMode: return L("Turn Vivid On")
+        case .toggleHDRMode: return L("Next Picture Mode")
         case .zoomIn: return L("Bigger")
         case .zoomOut: return L("Smaller")
         case .zoomReset: return L("Whole Picture")
@@ -483,7 +506,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     private var shortcutsShown = false                       // the Shortcuts page builds its rows the first time it is looked at
 
     private init() {
-        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 420), styleMask: [.titled, .closable],
+        let win = SettingsWindow(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 420), styleMask: [.titled, .closable],
                            backing: .buffered, defer: false)
         super.init(window: win)
         generalVC.view = Self.scrolled(general.view)
@@ -543,6 +566,13 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     required init?(coder: NSCoder) { fatalError() }
 
     /// 0 = General, 1 = Shortcuts, 2 = Subtitles, 3 = Add-ons, 4 = Appearance.
+    /// ← and → (owner 2026-12-13): the page before or after, stopping at the ends. Reached only when nothing in the page used the
+    /// key: a text field, a slider, a menu or a key box being recorded keeps its arrows.
+    func step(page by: Int) {
+        let n = tabs.selectedTabViewItemIndex + by
+        if n >= 0, n < tabs.tabViewItems.count { select(tab: n) }
+    }
+    var pageForTest: Int { tabs.selectedTabViewItemIndex }
     func select(tab: Int) { tabs.selectedTabViewItemIndex = tab; pages.selectedSegment = tab; pageChanged() }
     @objc private func pagePicked() { tabs.selectedTabViewItemIndex = pages.selectedSegment }   // the tab controller then calls pageChanged
     private let pages = NSSegmentedControl()
@@ -566,8 +596,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         } else { lastFitted = h; w.setFrame(f, display: true) }
     }
 
-    /// Every page is this tall: up to 600 pt, less on a short screen; a longer page scrolls inside it.
-    static func pageHeight(_ s: NSScreen?) -> CGFloat { max(360, min(600, ((s ?? NSScreen.main)?.visibleFrame.height ?? 800) - 140)) }
+    /// Every page is this tall: up to 680 pt (Add-ons with its six rows fits without scrolling), less on a short screen; a longer page scrolls inside it.
+    static func pageHeight(_ s: NSScreen?) -> CGFloat { max(360, min(680, ((s ?? NSScreen.main)?.visibleFrame.height ?? 800) - 140)) }
 
     /// A page in a scroll view as wide as the window and `pageHeight` tall.
     private static func scrolled(_ page: NSView) -> NSView {
@@ -804,6 +834,15 @@ private final class ShortcutRow: NSStackView {
 
 extension ShortcutRow: NSTextFieldDelegate {
     func controlTextDidEndEditing(_ obj: Notification) { valueChanged() }
+}
+
+/// The Settings window: an arrow key nothing else took switches pages.
+private final class SettingsWindow: NSWindow {
+    override func keyDown(with e: NSEvent) {
+        let plain = e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
+        if plain, e.keyCode == 123 || e.keyCode == 124 { (windowController as? SettingsWindowController)?.step(page: e.keyCode == 123 ? -1 : 1) }
+        else { super.keyDown(with: e) }
+    }
 }
 
 /// A key box: click, then press the key combination to assign it.

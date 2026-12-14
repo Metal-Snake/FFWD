@@ -84,7 +84,6 @@
 "Default Aspect Ratio" = "Proporzioni predefinite";
 "Default Microphone" = "Microfono predefinito";
 "Default Subtitle Size" = "Dimensione predefinita dei sottotitoli";
-"Default: macOS shows HDR video with your screen's extra brightness. Vivid: FFWD maps HDR itself for brighter mid-tones and fuller colour, and shows standard video with deeper shadows and richer colour." = "Predefinito: macOS mostra il video HDR con la luminosità extra dello schermo. Vivido: FFWD adatta l’HDR da sé per mezzitoni più luminosi e colori più pieni, e mostra il video standard con ombre più profonde e colori più ricchi.";
 "Delete" = "Elimina";
 "Delete Clip" = "Elimina clip";
 "Discard this recording and record again" = "Scarta questa registrazione e registra di nuovo";
@@ -127,6 +126,7 @@
 "Gestures and Controls Off" = "Gesti e controlli disattivati";
 "Gestures and Controls On" = "Gesti e controlli attivati";
 "HDR" = "HDR";
+"HDR video:" = "Video HDR:";
 "HDR: Default" = "HDR: predefinito";
 "HDR: Vivid" = "HDR: vivido";
 "Heavy" = "Molto spesso";
@@ -232,7 +232,6 @@
 "Picture in Picture" = "Picture in Picture";
 "Picture in Picture Off" = "Picture in Picture disattivato";
 "Picture in Picture needs a video with a picture" = "Picture in Picture richiede un video con immagine";
-"Picture:" = "Immagine:";
 "Picture: Fill" = "Immagine: Riempi";
 "Picture: Fit" = "Immagine: Adatta";
 "Picture: Stretch" = "Immagine: Estendi";
@@ -381,8 +380,6 @@
 "Trim to Selection" = "Ritaglia sulla selezione";
 "Turn Gestures and Controls Off" = "Disattiva gesti e controlli";
 "Turn Gestures and Controls On" = "Attiva gesti e controlli";
-"Turn Vivid Off" = "Disattiva vivido";
-"Turn Vivid On" = "Attiva vivido";
 "Turn on subtitles when a video has them" = "Attiva i sottotitoli quando un video li ha";
 "Turn subtitles on first" = "Attiva prima i sottotitoli";
 "Uncheck All" = "Deseleziona tutto";

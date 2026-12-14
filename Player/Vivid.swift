@@ -25,9 +25,97 @@ enum HDRMode: Int {
     }
     /// A harness sets this so its choice never reaches the app's own defaults.
     static var forTest = false
+    /// The base alone, with no notice: `Picture` posts one for the whole change.
+    static func setQuietly(_ m: HDRMode) { cur.value = m; if !forTest { UserDefaults.standard.set(m.rawValue, forKey: key) } }
     var title: String { self == .vivid ? L("HDR: Vivid") : L("HDR: Default") }
     /// For standard video: the mode alone (Vivid changes its curve too, so it still applies).
     var plainTitle: String { self == .vivid ? L("Vivid") : L("Default") }
+}
+
+/// A picture preset (owner 2026-12-13: brightness, contrast, saturation, gamma and hue, kept as presets one steps through with
+/// Default and Vivid). Each starts from Default or Vivid (`vivid`) and adds the five figures: brightness, contrast, saturation and
+/// gamma −100…100 (0 = untouched), hue −180…180 degrees.
+struct PicturePreset: Codable, Equatable {
+    var id = UUID().uuidString, name = "", vivid = false
+    var brightness = 0.0, contrast = 0.0, saturation = 0.0, gamma = 0.0, hue = 0.0
+    var isNeutral: Bool { brightness == 0 && contrast == 0 && saturation == 0 && gamma == 0 && hue == 0 }
+    /// What the pass and the layer filters work with: added light (of 1), two multipliers, the power, radians.
+    var add: Double { brightness / 200 }
+    var gain: Double { contrast >= 0 ? 1 + contrast / 100 : 1 + contrast / 125 }          // 0.2…2: never a flat grey picture
+    var colour: Double { 1 + saturation / 100 }                                             // 0 (grey)…2
+    var power: Double { exp(-log(3.0) * gamma / 100) }                                      // 3 (darker)…1/3 (lighter)
+    var turn: Double { hue * .pi / 180 }
+}
+
+/// The picture modes in order: Default, Vivid, then the presets. Stored: the base in `hdrMode` (as before presets existed),
+/// the presets as JSON in `picturePresets`, the chosen preset's id in `picturePreset` ("" = none). Every change posts
+/// `HDRMode.changed` (a mode switch: HUD and redraw) or `Picture.adjusted` (a slider moved: redraw only).
+enum Picture {
+    static let adjusted = Notification.Name("FFWDPictureAdjusted")
+    private static let ud = UserDefaults.standard
+    private static let state: Locked<(presets: [PicturePreset], chosen: String)> = {
+        let list = (ud.data(forKey: "picturePresets").flatMap { try? JSONDecoder().decode([PicturePreset].self, from: $0) }) ?? []
+        let id = ud.string(forKey: "picturePreset") ?? ""
+        return Locked((list, list.contains { $0.id == id } ? id : ""))               // a preset that is gone: its base stays
+    }()
+    static var presets: [PicturePreset] { state.value.presets }
+    /// The preset in use, nil in Default and Vivid. Read on the decode threads.
+    static var active: PicturePreset? { let s = state.value; return s.chosen.isEmpty ? nil : s.presets.first { $0.id == s.chosen } }
+    private static func save() {
+        guard !HDRMode.forTest else { return }
+        let s = state.value
+        ud.set(try? JSONEncoder().encode(s.presets), forKey: "picturePresets"); ud.set(s.chosen, forKey: "picturePreset")
+    }
+    /// 0 Default, 1 Vivid, 2… the presets.
+    static var index: Int {
+        get { let s = state.value; return s.presets.firstIndex { $0.id == s.chosen }.map { $0 + 2 } ?? HDRMode.current.rawValue }
+        set {
+            let s = state.value, n = min(max(0, newValue), s.presets.count + 1)
+            let p = n >= 2 ? s.presets[n - 2] : nil
+            state.value = (s.presets, p?.id ?? "")
+            HDRMode.setQuietly(p.map { $0.vivid ? .vivid : .standard } ?? (n == 1 ? .vivid : .standard))
+            save(); NotificationCenter.default.post(name: HDRMode.changed, object: nil)
+        }
+    }
+    /// Vivid on standard video, as slider figures (what Settings shows while Vivid is chosen, and where a preset made from it starts).
+    static let vividLook = (gamma: -8.0, saturation: 3.0)
+    static var titles: [String] { [L("Default"), L("Vivid")] + presets.map(\.name) }
+    static var title: String { let t = titles, i = index; return i < t.count ? t[i] : t[0] }
+    static func next() { index = (index + 1) % (presets.count + 2) }
+    /// A new preset from the mode in use (its figures too, when that is a preset), chosen at once.
+    @discardableResult static func add(name: String? = nil) -> PicturePreset {
+        var s = state.value
+        var p = active ?? PicturePreset(name: "", vivid: HDRMode.current == .vivid)
+        // from Vivid: the sliders start where Vivid puts standard video (its 2.4 curve in place of 2.2 is the encoded picture to the
+        // power 1.09: Gamma −8, and the colour that curve adds, Saturation +3), so the look is the sliders' own and can be changed.
+        // A preset never gets the 2.4 tags as well (`process`); `vivid` only keeps FFWD's HDR mapping for HDR video.
+        if active == nil, p.vivid { p.gamma = vividLook.gamma; p.saturation = vividLook.saturation }
+        p.id = UUID().uuidString
+        var n = s.presets.count + 1
+        while s.presets.contains(where: { $0.name == String(format: L("Preset %d"), n) }) { n += 1 }
+        p.name = name ?? String(format: L("Preset %d"), n)
+        s.presets.append(p); state.value = s
+        index = s.presets.count + 1
+        return p
+    }
+    /// The preset in use with new figures or a new name (`live`: a slider is moving, so no HUD, only a redraw).
+    static func update(_ p: PicturePreset, live: Bool) {
+        var s = state.value
+        guard let i = s.presets.firstIndex(where: { $0.id == p.id }), s.presets[i] != p else { return }
+        let base = s.presets[i].vivid != p.vivid
+        s.presets[i] = p; state.value = s
+        if base, s.chosen == p.id { HDRMode.setQuietly(p.vivid ? .vivid : .standard) }
+        save(); NotificationCenter.default.post(name: live && !base ? adjusted : HDRMode.changed, object: nil)
+    }
+    /// Removes the preset in use; its base (Default or Vivid) stays.
+    static func removeActive() {
+        var s = state.value
+        guard !s.chosen.isEmpty else { return }
+        s.presets.removeAll { $0.id == s.chosen }; s.chosen = ""; state.value = s
+        save(); NotificationCenter.default.post(name: HDRMode.changed, object: nil)
+    }
+    /// A harness's way in: these presets, none chosen, nothing stored.
+    static func setForTest(_ list: [PicturePreset]) { state.value = (list, "") }
 }
 
 /// Pictures handed to the display layers, and how many arrived after their time (perftest; off unless a harness sets `on`).
@@ -226,13 +314,117 @@ final class VividRenderer {
 
     /// The picture to show: `px` itself unless the mode is Vivid and `px` is PQ or HLG. Waits for the GPU (call it off main).
     func process(_ px: CVPixelBuffer, to forced: Target? = nil) -> CVPixelBuffer {
+        let out = mapped(px, to: forced)
+        // a preset's figures, on top of its base; nothing at all (no GPU work) in Default, Vivid and a preset left at zero
+        guard forced == nil, let p = Picture.active, !p.isNeutral else { return out }
+        return adjust(out, p) ?? out
+    }
+    private func mapped(_ px: CVPixelBuffer, to forced: Target?) -> CVPixelBuffer {
         if forced == nil, Self.isSceneLinear(px), let out = rawToneMap(px) { return out }
-        if forced == nil { Self.richSDR(px, HDRMode.current == .vivid) }
+        if forced == nil { Self.richSDR(px, HDRMode.current == .vivid && Picture.active == nil) }
         guard forced != nil || HDRMode.current == .vivid, let trc = Self.transfer(px) else { return px }
         guard let out = map(px, trc: trc, to: forced ?? Self.current) else { return px }
         Self.probe?(px, out)
         return out
     }
+
+    // MARK: Picture presets
+
+    private struct Adjust { var inScale: Float, full: Int32, add: Float, gain: Float, colour: Float, power: Float, cosT: Float, sinT: Float }
+    private static let adjustPipes: (MTLComputePipelineState, MTLComputePipelineState)? = {
+        guard let d = shared?.0, let lib = try? d.makeLibrary(source: adjustShader, options: nil), let a = lib.makeFunction(name: "adjust420"), let b = lib.makeFunction(name: "adjustRGB"),
+              let pa = try? d.makeComputePipelineState(function: a), let pb = try? d.makeComputePipelineState(function: b) else { return nil }
+        return (pa, pb)
+    }()
+    private var adjPool: CVPixelBufferPool?, adjKey = (0, 0, OSType(0))
+    /// Brightness, contrast, saturation, gamma and hue, worked on the picture's own Y'CbCr values (as VLC's and mpv's controls do), so
+    /// the picture keeps its colour space and every tag: 4:2:0 in (8 or 10 bit) gives 10-bit 4:2:0 out, BGRA (ProRes RAW's map) BGRA.
+    /// Other layouts (4:2:2, 4:4:4) return nil and show unadjusted.
+    private func adjust(_ px: CVPixelBuffer, _ p: PicturePreset) -> CVPixelBuffer? {
+        guard let (dev, queue, _) = Self.shared, let pipes = Self.adjustPipes else { return nil }
+        var src = px, fmt = CVPixelBufferGetPixelFormatType(px)
+        var ten = true, rgb = false
+        switch fmt {
+        case kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr10BiPlanarFullRange: break
+        case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange: ten = false
+        case kCVPixelFormatType_Lossless_420YpCbCr10PackedBiPlanarVideoRange, kCVPixelFormatType_Lossy_420YpCbCr10PackedBiPlanarVideoRange,
+             kCVPixelFormatType_Lossless_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_Lossy_420YpCbCr8BiPlanarVideoRange:
+            guard let u = plain(px) else { return nil }
+            CVBufferPropagateAttachments(px, u); src = u; fmt = kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        case kCVPixelFormatType_32BGRA: rgb = true
+        default: return nil
+        }
+        let full = fmt == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange || fmt == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+        let w = CVPixelBufferGetWidth(src), h = CVPixelBufferGetHeight(src), outFmt = rgb ? kCVPixelFormatType_32BGRA : kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        if cache == nil { CVMetalTextureCacheCreate(nil, nil, dev, nil, &cache) }
+        if adjPool == nil || adjKey != (w, h, outFmt) {
+            let attrs = [kCVPixelBufferPixelFormatTypeKey: outFmt, kCVPixelBufferWidthKey: w, kCVPixelBufferHeightKey: h,
+                         kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary, kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary
+            adjPool = nil; CVPixelBufferPoolCreate(nil, [kCVPixelBufferPoolMinimumBufferCountKey: 3] as CFDictionary, attrs, &adjPool); adjKey = (w, h, outFmt)
+        }
+        var o: CVPixelBuffer?
+        guard let cache, let adjPool, CVPixelBufferPoolCreatePixelBuffer(nil, adjPool, &o) == kCVReturnSuccess, let out = o else { return nil }
+        func tex(_ b: CVPixelBuffer, _ plane: Int, _ f: MTLPixelFormat) -> MTLTexture? {
+            var t: CVMetalTexture?
+            let planar = CVPixelBufferIsPlanar(b)
+            CVMetalTextureCacheCreateTextureFromImage(nil, cache, b, nil, f, planar ? CVPixelBufferGetWidthOfPlane(b, plane) : w, planar ? CVPixelBufferGetHeightOfPlane(b, plane) : h, plane, &t)
+            return t.flatMap(CVMetalTextureGetTexture)
+        }
+        var a = Adjust(inScale: ten ? 65535.0 / 64 : 255 * 4, full: full ? 1 : 0, add: Float(p.add), gain: Float(p.gain), colour: Float(p.colour), power: Float(p.power),
+                       cosT: Float(cos(p.turn)), sinT: Float(sin(p.turn)))
+        guard let cb = queue.makeCommandBuffer(), let enc = cb.makeComputeCommandEncoder() else { return nil }
+        let tg = MTLSize(width: 16, height: 16, depth: 1)
+        if rgb {
+            guard let i = tex(src, 0, .bgra8Unorm), let d = tex(out, 0, .bgra8Unorm) else { enc.endEncoding(); return nil }
+            enc.setComputePipelineState(pipes.1); enc.setTextures([i, d], range: 0..<2)
+            enc.setBytes(&a, length: MemoryLayout<Adjust>.stride, index: 0)
+            enc.dispatchThreadgroups(MTLSize(width: (w + 15) / 16, height: (h + 15) / 16, depth: 1), threadsPerThreadgroup: tg)
+        } else {
+            guard let sy = tex(src, 0, ten ? .r16Unorm : .r8Unorm), let sc = tex(src, 1, ten ? .rg16Unorm : .rg8Unorm),
+                  let dy = tex(out, 0, .r16Unorm), let dc = tex(out, 1, .rg16Unorm) else { enc.endEncoding(); return nil }
+            enc.setComputePipelineState(pipes.0); enc.setTextures([sy, sc, dy, dc], range: 0..<4)
+            enc.setBytes(&a, length: MemoryLayout<Adjust>.stride, index: 0)
+            enc.dispatchThreadgroups(MTLSize(width: (dc.width + 15) / 16, height: (dc.height + 15) / 16, depth: 1), threadsPerThreadgroup: tg)
+        }
+        enc.endEncoding(); cb.commit(); cb.waitUntilCompleted()
+        guard cb.status == .completed else { return nil }
+        CVBufferPropagateAttachments(src, out)                      // every tag: the colour space is the picture's own, unlike `map`'s
+        return out
+    }
+    /// `tone`: Y' 0…1 through contrast (about mid-grey), brightness and gamma. Chroma is turned (hue) and scaled by contrast × saturation.
+    private static let adjustShader = """
+    #include <metal_stdlib>
+    using namespace metal;
+    struct A { float inScale; int full; float add; float gain; float colour; float power; float cosT; float sinT; };
+    float tone(float y, constant A& a) { y = clamp((y - 0.5) * a.gain + 0.5 + a.add, 0.0, 1.0); return a.power == 1.0 ? y : pow(y, a.power); }
+    float2 turn(float2 c, constant A& a) { return float2(c.x * a.cosT - c.y * a.sinT, c.x * a.sinT + c.y * a.cosT) * (a.gain * a.colour); }
+    kernel void adjust420(texture2d<float, access::read> sy [[texture(0)]], texture2d<float, access::read> sc [[texture(1)]],
+                          texture2d<float, access::write> dy [[texture(2)]], texture2d<float, access::write> dc [[texture(3)]],
+                          constant A& a [[buffer(0)]], uint2 g [[thread_position_in_grid]]) {
+        if (g.x >= dc.get_width() || g.y >= dc.get_height()) return;
+        uint W = sy.get_width(), H = sy.get_height();
+        for (uint j = 0; j < 2; j++) for (uint i = 0; i < 2; i++) {
+            uint2 q = uint2(g.x * 2 + i, g.y * 2 + j);
+            if (q.x >= W || q.y >= H) continue;
+            float yc = sy.read(q).r * a.inScale;
+            float Y = a.full ? yc / 1023.0 : (yc - 64.0) / 876.0;
+            dy.write(float4((64.0 + 876.0 * tone(Y, a)) * 64.0 / 65535.0), q);
+        }
+        float2 cc = sc.read(g).rg * a.inScale;
+        float2 C = clamp(turn(a.full ? (cc - 512.0) / 1023.0 : (cc - 512.0) / 896.0, a), -0.5, 0.5);
+        dc.write(float4((512.0 + 896.0 * C) * 64.0 / 65535.0, 0, 0), g);
+    }
+    kernel void adjustRGB(texture2d<float, access::read> src [[texture(0)]], texture2d<float, access::write> dst [[texture(1)]],
+                          constant A& a [[buffer(0)]], uint2 g [[thread_position_in_grid]]) {
+        if (g.x >= dst.get_width() || g.y >= dst.get_height()) return;
+        float4 c = src.read(g);
+        float y = dot(c.rgb, float3(0.2126, 0.7152, 0.0722));
+        float2 C = turn(float2((c.b - y) / 1.8556, (c.r - y) / 1.5748), a);
+        float Y = tone(y, a);
+        float r = Y + 1.5748 * C.y, b = Y + 1.8556 * C.x;
+        dst.write(float4(clamp(float3(r, (Y - 0.2126 * r - 0.0722 * b) / 0.7152, b), 0.0, 1.0), c.a), g);
+    }
+    """
 
     private struct Params {
         var inScale: Float, full: Int32, kr: Float, kb: Float, trc: Int32, srcPeak: Float, dstPeak: Float, outPQ: Int32

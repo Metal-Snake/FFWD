@@ -15,6 +15,11 @@ let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .lat
 // pictures queued / queued after their time (late = dropped by the display layer).
 HDRMode.forTest = true
 HDRMode.current = ProcessInfo.processInfo.environment["PERFTEST_HDR"] == "vivid" ? .vivid : .standard
+// PERFTEST_PRESET=1 plays through a picture preset (brightness +10, contrast +10, saturation +20, gamma +5, hue 5; never stored)
+if ProcessInfo.processInfo.environment["PERFTEST_PRESET"] != nil {
+    var p = PicturePreset(name: "Test"); p.brightness = 10; p.contrast = 10; p.saturation = 20; p.gamma = 5; p.hue = 5
+    Picture.setForTest([p]); Picture.index = 2
+}
 FrameStats.on = true
 func footprintMB() -> Double {
     var info = task_vm_info_data_t()

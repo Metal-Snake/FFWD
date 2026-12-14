@@ -226,24 +226,13 @@ final class GeneralPane: NSObject {
         videoHint.widthAnchor.constraint(equalToConstant: 520).isActive = true
         syncVideoPrefs()
 
-        let hdrHeading = NSTextField(labelWithString: L("Video"))
-        hdrHeading.font = .systemFont(ofSize: 15, weight: .semibold)
-        hdrPopup.addItems(withTitles: [L("Default"), L("Vivid")])
-        hdrPopup.target = self; hdrPopup.action = #selector(hdrChanged)
-        hdrPopup.selectItem(at: HDRMode.current.rawValue)
-        let hdrRow = NSStackView(views: [NSTextField(labelWithString: L("Picture:")), hdrPopup])
-        hdrRow.spacing = 8
-        let hdrHint = NSTextField(wrappingLabelWithString: L("Default: macOS shows HDR video with your screen's extra brightness. Vivid: FFWD maps HDR itself for brighter mid-tones and fuller colour, and shows standard video with deeper shadows and richer colour."))
-        hdrHint.font = .systemFont(ofSize: 11); hdrHint.textColor = .secondaryLabelColor
-        hdrHint.widthAnchor.constraint(equalToConstant: 520).isActive = true
-        hdrObserver = NotificationCenter.default.addObserver(forName: HDRMode.changed, object: nil, queue: .main) { [weak self] _ in self?.hdrPopup.selectItem(at: HDRMode.current.rawValue) }
 
         let webHeading = NSTextField(labelWithString: L("Web videos"))
         webHeading.font = .systemFont(ofSize: 15, weight: .semibold)
         webCheck.setButtonType(.switch); webCheck.title = L("Download web videos for smooth speeds above 2×")
         webCheck.target = self; webCheck.action = #selector(webChanged)
         keepPopup.addItems(withTitles: WebCache.keepChoices.map(WebCache.keepName)); keepPopup.target = self; keepPopup.action = #selector(webChanged)
-        limitPopup.addItems(withTitles: WebCache.limitChoices.map(WebCache.limitName)); limitPopup.target = self; limitPopup.action = #selector(webChanged)
+        limitPopup.target = self; limitPopup.action = #selector(webChanged)      // its items: syncWeb (the presets, a size of the user's own, Other…)
         let keepRow = NSStackView(views: [NSTextField(labelWithString: L("Keep downloads:")), keepPopup, NSTextField(labelWithString: L("Up to:")), limitPopup])
         keepRow.spacing = 8; keepRow.setCustomSpacing(20, after: keepPopup)
         videosButton.pullsDown = true; videosButton.target = self; videosButton.action = #selector(openCached)
@@ -256,12 +245,12 @@ final class GeneralPane: NSObject {
         syncWeb()
         webObserver = NotificationCenter.default.addObserver(forName: WebCache.changed, object: nil, queue: .main) { [weak self] _ in self?.syncWeb() }
 
-        let stack = NSStackView(views: [openHeading, openPanel, openHint, videoHeading, autoplayCheck, resumeCheck, nextCheck, videoHint, hdrHeading, hdrRow, hdrHint, webHeading, webCheck, keepRow, cacheRow, webHint, heading, hint, top, rows, status, upHeading, autoCheck, upHint])
+        let stack = NSStackView(views: [openHeading, openPanel, openHint, videoHeading, autoplayCheck, resumeCheck, nextCheck, videoHint, webHeading, webCheck, keepRow, cacheRow, webHint, heading, hint, top, rows, status, upHeading, autoCheck, upHint])
         stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 8
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 24, right: 20)
         stack.setCustomSpacing(12, after: hint); stack.setCustomSpacing(12, after: top)       // a heading sits close to its section,
-        for v in [status, videoHint, openHint, hdrHint, webHint] { stack.setCustomSpacing(28, after: v) }          // and sections stand apart
-        for t in [hint, videoHint, openHint, upHint, hdrHint] { t.preferredMaxLayoutWidth = 520 }
+        for v in [status, videoHint, openHint, webHint] { stack.setCustomSpacing(28, after: v) }          // and sections stand apart
+        for t in [hint, videoHint, openHint, upHint] { t.preferredMaxLayoutWidth = 520 }
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
         NSLayoutConstraint.activate([
@@ -342,13 +331,18 @@ final class GeneralPane: NSObject {
     }
     @objc private func openPanelChanged() { Launch.opensPanel = openPanel.state == .on }
     private func syncVideoPrefs() { autoplayCheck.state = OpenPrefs.autoplay ? .on : .off; resumeCheck.state = OpenPrefs.resume ? .on : .off; nextCheck.state = OpenPrefs.nextInFolder ? .on : .off }
-    let hdrPopup = NSPopUpButton()
-    private var hdrObserver: NSObjectProtocol?, webObserver: NSObjectProtocol?
+    private var webObserver: NSObjectProtocol?
     private let webCheck = NSButton(), keepPopup = NSPopUpButton(), limitPopup = NSPopUpButton(), videosButton = NSPopUpButton(), cacheUse = NSTextField(labelWithString: "")
     private func syncWeb() {
         webCheck.state = WebCache.enabled ? .on : .off
         keepPopup.selectItem(at: WebCache.keepChoices.firstIndex(of: WebCache.keepDays) ?? 2)
-        limitPopup.selectItem(at: WebCache.limitChoices.firstIndex(of: WebCache.limitGB) ?? 1)
+        // the presets, then a size the user typed (when it is none of them), then Other… which asks for one
+        let limit = WebCache.limitGB, sizes = WebCache.limitChoices.contains(limit) ? WebCache.limitChoices : WebCache.limitChoices + [limit]
+        limitPopup.removeAllItems()
+        for g in sizes { limitPopup.addItem(withTitle: WebCache.limitName(g)); limitPopup.lastItem?.tag = g }
+        limitPopup.menu?.addItem(.separator())
+        limitPopup.addItem(withTitle: L("Other…")); limitPopup.lastItem?.tag = -1
+        limitPopup.selectItem(withTag: limit)
         let all = WebCache.entries(), bytes = all.reduce(Int64(0)) { $0 + $1.entry.bytes }
         cacheUse.stringValue = all.isEmpty ? L("No videos saved") : ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
         // the list: each saved video by its title and size; choosing one plays it
@@ -363,9 +357,29 @@ final class GeneralPane: NSObject {
     @objc private func webChanged() {
         WebCache.enabled = webCheck.state == .on
         WebCache.keepDays = WebCache.keepChoices[max(0, keepPopup.indexOfSelectedItem)]
-        WebCache.limitGB = WebCache.limitChoices[max(0, limitPopup.indexOfSelectedItem)]
+        let g = limitPopup.selectedTag()
+        if g >= 0 { WebCache.limitGB = g } else { askLimit() }
         syncWeb()
     }
+    /// Other…: the user types the most the saved videos may take, in GB.
+    private func askLimit() {
+        guard let w = view.window else { return }
+        let a = NSAlert(); a.messageText = L("Most space for saved web videos")
+        a.informativeText = L("In GB, from 1 to 1000. When saved videos pass this, the ones played longest ago are removed.")
+        let field = NSTextField(string: "\(max(1, WebCache.limitGB))"); field.alignment = .right
+        let f = NumberFormatter(); f.minimum = 1; f.maximum = 1000; f.allowsFloats = false; field.formatter = f
+        let row = NSStackView(views: [field, NSTextField(labelWithString: "GB")]); row.spacing = 6
+        field.widthAnchor.constraint(equalToConstant: 70).isActive = true
+        row.frame = NSRect(x: 0, y: 0, width: 110, height: 24); a.accessoryView = row
+        a.addButton(withTitle: L("Set")); a.addButton(withTitle: L("Cancel")); a.window.initialFirstResponder = field
+        a.beginSheetModal(for: w) { [weak self] r in
+            if r == .alertFirstButtonReturn, a.window.makeFirstResponder(nil) { self?.setLimit(field.integerValue) }
+            self?.syncWeb()
+        }
+    }
+    /// 1…1000 GB; out of range is pulled in (also what a test calls).
+    func setLimit(_ gb: Int) { WebCache.limitGB = min(1000, max(1, gb)); syncWeb() }
+    var limitTitlesForTest: [String] { limitPopup.itemTitles }
     @objc private func openCached() {
         guard let s = videosButton.selectedItem?.representedObject as? String, let u = URL(string: s) else { return }
         (NSApp.delegate as? AppDelegate)?.open([u])
@@ -376,7 +390,6 @@ final class GeneralPane: NSObject {
     }
     @objc private func clearCache() { WebCache.clear() }
     /// Every open player shows the change on its HUD (`PlayerView.hdrModeChanged`).
-    @objc private func hdrChanged() { HDRMode.current = HDRMode(rawValue: hdrPopup.indexOfSelectedItem) ?? .standard }
     @objc private func videoPrefsChanged() { OpenPrefs.autoplay = autoplayCheck.state == .on; OpenPrefs.resume = resumeCheck.state == .on; OpenPrefs.nextInFolder = nextCheck.state == .on }
     func setVideoPrefsForTest(autoplay: Bool, resume: Bool) { autoplayCheck.state = autoplay ? .on : .off; resumeCheck.state = resume ? .on : .off; videoPrefsChanged() }
     @objc private func autoChanged() { let on = autoCheck.state == .on; MainActor.assumeIsolated { Updater.automatic = on } }

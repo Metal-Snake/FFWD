@@ -483,7 +483,7 @@ final class AudioMixer {
 }
 
 /// A source's buffers at 48 kHz, plain floats, its own channels (or in any one format): one converter kept for the whole recording.
-private final class Resampler {
+final class Resampler {
     private var converter: AVAudioConverter?, from: AVAudioFormat?, to: AVAudioFormat?
     func at48k(_ b: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
         if b.format.sampleRate == AudioMixer.rate, b.format.commonFormat == .pcmFormatFloat32, !b.format.isInterleaved { return b }
@@ -647,6 +647,21 @@ enum ClipEdit {
         return out
     }
 
+    /// `parts` (frames of the working file) play `db` louder from now on (0 = as recorded again): what earlier changes set
+    /// there is replaced, the rest of them stays. Sorted, apart, with touching parts of one level joined.
+    static func setGain(_ gains: [Recording.Gain], _ parts: [Range<Int64>], _ db: Float) -> [Recording.Gain] {
+        let cuts = union(parts, [])
+        var out: [Recording.Gain] = []
+        for g in gains { pieces(g.range, by: cuts) { r, inside in if !inside { out.append(Recording.Gain(range: r, db: g.db)) } } }
+        if db != 0 { out += cuts.map { Recording.Gain(range: $0, db: db) } }
+        out.sort { $0.range.lowerBound < $1.range.lowerBound }
+        var joined: [Recording.Gain] = []
+        for g in out {
+            if let l = joined.last, l.range.upperBound == g.range.lowerBound, l.db == g.db { joined[joined.count - 1].range = l.range.lowerBound..<g.range.upperBound } else { joined.append(g) }
+        }
+        return joined
+    }
+
     /// Which clip a timeline position is in, and the timeline position where each clip starts.
     static func starts(_ clips: [Range<Int64>]) -> [Int64] {
         var at: Int64 = 0
@@ -686,6 +701,85 @@ final class Recording {
     /// Parts of one track silenced afterwards, as frames of the working files (so they hold through later cuts and
     /// undo), sorted and joined. The other track sounds on there; the timeline keeps its length.
     var micMutes: [Range<Int64>] = [], sideMutes: [Range<Int64>] = []
+    /// A part made louder or quieter afterwards (owner 2026-12-13, "change segment volume"): frames of the working file, so it
+    /// holds through later cuts and undo. `off` and below is silence. One-track recordings only (two tracks have a level each).
+    struct Gain: Equatable {
+        var range: Range<Int64>, db: Float
+        static let off: Float = -30
+        var factor: Float { db <= Gain.off ? 0 : pow(10, db / 20) }
+    }
+    var gains: [Gain] = []
+    /// An audio file opened for editing (Edit Audio): the file it came from, never written to, and the name a save starts with.
+    var source: URL?, exportName: String?
+    /// The gained parts laid end to end with their level applied, for Play (a player node plays stretches of files; export
+    /// and the waveform work the level out themselves). `gainMap` says where each part starts in it, and for which `gains`.
+    var gainURL: URL { url.deletingPathExtension().appendingPathExtension("gain.caf") }
+    private var _gainMap: [(range: Range<Int64>, at: Int64)] = [], _gainFor: [Gain] = []
+    private static let gainQueue = DispatchQueue(label: "ffwd.recording.gain", qos: .userInitiated)
+    /// The map for the gains as they are now, or nil while the file for them is still being written.
+    var gainMap: [(range: Range<Int64>, at: Int64)]? { lock.lock(); defer { lock.unlock() }; return _gainFor == gains ? _gainMap : nil }
+    /// A few milliseconds over which a level change comes in and goes out, so its edges don't click.
+    var gainRamp: Int64 { Int64(sampleRate * 0.005) }
+    /// The samples of `p` (one channel, starting at file frame `pos`) at the level `gains` give them, limited to full scale.
+    static func amplify(_ p: UnsafeMutablePointer<Float>, _ count: Int, at pos: Int64, _ gains: [Gain], ramp: Int64) {
+        for (n, g) in gains.enumerated() where g.range.upperBound > pos && g.range.lowerBound < pos + Int64(count) {
+            let f = g.factor, r = max(1, min(ramp, Int64(g.range.count) / 2))
+            // beside another gained part the level goes straight from that one's to this one's (through 1 would be a blip)
+            let before: Float = n > 0 && gains[n - 1].range.upperBound == g.range.lowerBound ? gains[n - 1].factor : 1
+            let joinsNext = n + 1 < gains.count && gains[n + 1].range.lowerBound == g.range.upperBound
+            for i in max(g.range.lowerBound, pos)..<min(g.range.upperBound, pos + Int64(count)) {
+                let a = i - g.range.lowerBound, b = g.range.upperBound - 1 - i
+                let k = a < r ? before + (f - before) * Float(a) / Float(r) : !joinsNext && b < r ? 1 + (f - 1) * Float(b) / Float(r) : f
+                p[Int(i - pos)] = max(-1, min(1, p[Int(i - pos)] * k))
+            }
+        }
+    }
+    /// The waveform's bars at the level `gains` give them.
+    static func scaled(_ peaks: [Float], _ gains: [Gain], _ rate: Double) -> [Float] {
+        guard !gains.isEmpty else { return peaks }
+        var p = peaks
+        for g in gains {
+            let lo = min(p.count, Int(Double(g.range.lowerBound) / rate * binsPerSecond)), hi = min(p.count, max(lo, Int(Double(g.range.upperBound) / rate * binsPerSecond)))
+            for i in lo..<hi { p[i] = min(1, p[i] * g.factor) }
+        }
+        return p
+    }
+    /// Writes the file Play uses for the gained parts, off the main thread, then calls `done` on it. A change made
+    /// meanwhile starts its own; the one for gains that are no longer current is skipped.
+    func renderGains(_ done: @escaping () -> Void) {
+        let want = gains
+        Recording.gainQueue.async { [self] in
+            defer { DispatchQueue.main.async(execute: done) }
+            lock.lock(); let have = _gainFor, gone = discarded; lock.unlock()
+            guard !gone, have != want else { return }
+            var map: [(range: Range<Int64>, at: Int64)] = []
+            try? FileManager.default.removeItem(at: gainURL)
+            // a copy of the gained parts: not made when the disk has no room for it (they then play as recorded; a save still has the levels)
+            let need = want.reduce(Int64(0)) { $0 + Int64($1.range.count) } * Int64(channels) * 2
+            let free = (try? Recording.directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? .max
+            if !want.isEmpty, free > need + AudioImport.spare, let src = try? AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false),
+               let out = try? AVAudioFile(forWriting: gainURL, settings: Recording.pcm16(rate: sampleRate, channels: channels), commonFormat: .pcmFormatFloat32, interleaved: false),
+               let buf = AVAudioPCMBuffer(pcmFormat: src.processingFormat, frameCapacity: 32768) {
+                var at: Int64 = 0
+                for g in want {
+                    let r = max(0, g.range.lowerBound)..<min(src.length, g.range.upperBound)
+                    guard r.upperBound > r.lowerBound else { continue }
+                    src.framePosition = r.lowerBound
+                    var pos = r.lowerBound
+                    while pos < r.upperBound {
+                        guard (try? src.read(into: buf, frameCount: AVAudioFrameCount(min(32768, r.upperBound - pos)))) != nil, buf.frameLength > 0, let ch = buf.floatChannelData else { break }
+                        for c in 0..<Int(buf.format.channelCount) { Recording.amplify(ch[c], Int(buf.frameLength), at: pos, want, ramp: gainRamp) }
+                        guard (try? out.write(from: buf)) != nil else { break }
+                        pos += Int64(buf.frameLength)
+                    }
+                    guard pos == r.upperBound else { map = []; break }          // disk full or unreadable: those parts play as recorded
+                    map.append((r, at)); at += Int64(r.count)
+                }
+            }
+            lock.lock(); _gainMap = map; _gainFor = want; let late = discarded; lock.unlock()
+            if late { try? FileManager.default.removeItem(at: gainURL) }
+        }
+    }
     /// Where the Mac's side is silenced, the microphone is played and saved from a third working file: the microphone with
     /// the Mac's sound taken out of it (`EchoRemover`; without headphones the microphone hears the speakers, and silencing
     /// the Mac's track alone would leave that copy). Made once, off the main thread, when the first such part appears.
@@ -791,7 +885,7 @@ final class Recording {
     /// The working files that exist: gone for good, or to the Trash.
     func removeFiles(trash: Bool) {
         lock.lock(); discarded = true; lock.unlock()             // a cleaned file still being written removes itself
-        for u in [url, sideURL, cleanURL] where FileManager.default.fileExists(atPath: u.path) {
+        for u in [url, sideURL, cleanURL, gainURL] where FileManager.default.fileExists(atPath: u.path) {
             if trash { try? FileManager.default.trashItem(at: u, resultingItemURL: nil) } else { try? FileManager.default.removeItem(at: u) }
         }
     }
@@ -878,7 +972,7 @@ final class Recording {
             }
             let src = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
             let side = hasSide ? try AVAudioFile(forReading: sideURL, commonFormat: .pcmFormatFloat32, interleaved: false) : nil
-            let outFormat = side?.processingFormat ?? src.processingFormat, ml = micLevel, sl = sideLevel, mm = micMutes, sm = sideMutes
+            let outFormat = side?.processingFormat ?? src.processingFormat, ml = micLevel, sl = sideLevel, mm = micMutes, sm = sideMutes, gains = hasSide ? [] : self.gains
             if side != nil, !sm.isEmpty, useClean { makeClean() }                                    // what Play uses there (waits if it is still being made)
             let cleaned = side != nil && !sm.isEmpty && useClean && clean == .ready ? try AVAudioFile(forReading: cleanURL, commonFormat: .pcmFormatFloat32, interleaved: false) : nil
             let cleanBuf = cleaned.flatMap { AVAudioPCMBuffer(pcmFormat: $0.processingFormat, frameCapacity: 32768) }
@@ -929,7 +1023,10 @@ final class Recording {
                         mix.frameLength = buf.frameLength
                         for ch in 0..<2 { for i in 0..<Int(buf.frameLength) { o[ch][i] = max(-1, min(1, m[0][i] * ml + (i < have ? sideBuf.floatChannelData![ch][i] * sl : 0))) } }
                         try write(mix)
-                    } else { try write(buf) }
+                    } else {
+                        if !gains.isEmpty, let ch = buf.floatChannelData { for c in 0..<Int(buf.format.channelCount) { Recording.amplify(ch[c], Int(buf.frameLength), at: pos, gains, ramp: gainRamp) } }
+                        try write(buf)
+                    }
                     left -= Int64(buf.frameLength); pos += Int64(buf.frameLength)
                 }
             }
@@ -965,6 +1062,13 @@ final class RecorderWindowController: NSWindowController, NSWindowDelegate, NSMe
     private let levelsRow = NSStackView(), micLevelSlider = NSSlider(value: 0, minValue: -30, maxValue: 12, target: nil, action: nil), sideLevelSlider = NSSlider(value: 0, minValue: -30, maxValue: 12, target: nil, action: nil)
     private let micLevelLabel = NSTextField(labelWithString: ""), sideLevelLabel = NSTextField(labelWithString: ""), micTrackName = NSTextField(labelWithString: ""), sideTrackName = NSTextField(labelWithString: "")
     private let timeLabel = NSTextField(labelWithString: "0:00.0"), status = NSTextField(labelWithString: "")
+    // one track, once stopped: how loud the selection (else the clip under the playhead, else all of it) plays and saves
+    private let volumeRow = NSStackView(), volumeTitle = NSTextField(labelWithString: ""), volumeLabel = NSTextField(labelWithString: "")
+    private let volumeSlider = NSSlider(value: 0, minValue: Double(Recording.Gain.off), maxValue: 12, target: nil, action: nil)
+    /// Edit Audio: the audio file this window edits a working copy of (nil in a recorder window).
+    private(set) var editing: URL?
+    private(set) var importing = false, importFailed: String?
+    private var importProgress = 0.0, importStop = Gate(), exportWhenRead = false
     private let gainSlider = NSSlider(value: 0, minValue: -12, maxValue: 24, target: nil, action: nil)
     private let gainLabel = NSTextField(labelWithString: ""), setup = NSStackView()
     private var ticker: Timer?
@@ -1046,9 +1150,14 @@ final class RecorderWindowController: NSWindowController, NSWindowDelegate, NSMe
         levelsRow.spacing = 8
         cleanBox.target = self; cleanBox.action = #selector(toggleCleanMicrophone(_:)); cleanBox.controlSize = .small; cleanBox.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         cleanBox.toolTip = L("For recordings made over the speakers: where you delete part of the Mac's track, that sound is also taken out of the microphone track, as far as it can be. It can thin a voice that talks over it. Not needed with headphones.")
+        volumeTitle.font = .systemFont(ofSize: 11); volumeTitle.textColor = .secondaryLabelColor
+        volumeSlider.controlSize = .small; volumeSlider.target = self; volumeSlider.action = #selector(volumeChanged(_:)); volumeSlider.widthAnchor.constraint(equalToConstant: 160).isActive = true
+        volumeSlider.toolTip = L("How loud this part is when played and saved. Double-click to return to 0 dB.")
+        volumeLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular); volumeLabel.textColor = .secondaryLabelColor; volumeLabel.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        volumeRow.setViews([volumeTitle, volumeSlider, volumeLabel], in: .leading); volumeRow.spacing = 8
         syncSources()
         recording.gain = RecordingInput.gainLinear
-        let stack = NSStackView(views: [wave, levelsRow, cleanBox, row, status])
+        let stack = NSStackView(views: [wave, levelsRow, cleanBox, volumeRow, row, status])
         stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 12
         wave.setContentHuggingPriority(.init(1), for: .vertical)             // the waveform takes the spare height
         stack.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 12, right: 16)
@@ -1217,13 +1326,22 @@ final class RecorderWindowController: NSWindowController, NSWindowDelegate, NSMe
             label.stringValue = slider.doubleValue <= -30 ? L("Off") : RecorderWindowController.dbText(slider.doubleValue)
         }
         micTrackName.stringValue = recording.micName; sideTrackName.stringValue = recording.sideName
-        startOverButton.isHidden = state != .stopped
+        startOverButton.isHidden = state != .stopped || editing != nil
+        volumeRow.isHidden = !(state == .stopped && hasAudio && !recording.hasSide)
+        if !volumeRow.isHidden {
+            let t = volumeTarget
+            volumeTitle.stringValue = t.kind == 0 ? L("Volume of the selection:") : t.kind == 1 ? L("Volume of this clip:") : L("Volume:")
+            volumeSlider.setAccessibilityLabel(volumeTitle.stringValue)
+            if !volumeDragging { volumeSlider.doubleValue = Double(volumeNow(t.parts)) }
+            volumeLabel.stringValue = volumeSlider.doubleValue <= Double(Recording.Gain.off) ? L("Off") : RecorderWindowController.dbText(volumeSlider.doubleValue.rounded())
+        }
         gainLabel.stringValue = RecorderWindowController.dbText(gainSlider.doubleValue)
         recordButton.isHidden = state == .stopped
         recordButton.image = NSImage(systemSymbolName: recordingNow ? "stop.circle.fill" : "record.circle.fill", accessibilityDescription: recordingNow ? L("Stop") : L("Record"))?
             .withSymbolConfiguration(.init(pointSize: 20, weight: .medium))
         recordButton.toolTip = recordingNow ? L("Stop (Space)") : L("Record (Space)")
         playButton.isHidden = state != .stopped
+        playButton.isEnabled = !importing && !gaining
         playButton.image = NSImage(systemSymbolName: player.isPlaying ? "pause.fill" : "play.fill", accessibilityDescription: player.isPlaying ? L("Pause") : L("Play"))?
             .withSymbolConfiguration(.init(pointSize: 18, weight: .medium))
         for b in [trimButton, splitButton, deleteButton, saveButton] { b.isHidden = state != .stopped }
@@ -1231,7 +1349,8 @@ final class RecorderWindowController: NSWindowController, NSWindowDelegate, NSMe
         splitButton.isEnabled = canSplit
         deleteButton.isEnabled = hasAudio
         saveButton.isEnabled = hasAudio
-        wave.set(peaks: Recording.flat(recording.useClean && recording.clean == .ready ? Recording.patched(recording.peaks, recording.cleanPeaks, recording.sideMutes, rate) : recording.peaks, recording.micMutes, rate), side: recording.hasSide ? Recording.flat(recording.sidePeaks, recording.sideMutes, rate) : nil, levels: (recording.micLevel, recording.sideLevel), names: (recording.micName, recording.sideName),
+        wave.emptyNote = importing ? L("Reading the file…") : importFailed != nil ? L("This file couldn't be read") : nil
+        wave.set(peaks: recording.hasSide ? Recording.flat(recording.useClean && recording.clean == .ready ? Recording.patched(recording.peaks, recording.cleanPeaks, recording.sideMutes, rate) : recording.peaks, recording.micMutes, rate) : Recording.scaled(recording.peaks, recording.gains, rate), side: recording.hasSide ? Recording.flat(recording.sidePeaks, recording.sideMutes, rate) : nil, levels: (recording.micLevel, recording.sideLevel), names: (recording.micName, recording.sideName),
                  clips: recording.clips, sampleRate: rate, live: state != .stopped)
         if state == .stopped {
             wave.playhead = playheadFrames
@@ -1242,7 +1361,10 @@ final class RecorderWindowController: NSWindowController, NSWindowDelegate, NSMe
             timeLabel.attributedStringValue = t
             let n = recording.clips.count
             let lane = recording.hasSide && wave.selection != nil ? wave.selectionLane : nil
-            status.stringValue = !hasAudio ? L("Nothing left. Undo with ⌘Z.")
+            status.stringValue = importing ? String(format: L("Reading “%@”: %d %%. The file itself is never changed."), editing?.lastPathComponent ?? "", Int(importProgress * 100))
+                : importFailed != nil ? importFailed!
+                : gaining ? L("Applying the volume change…")
+                : !hasAudio ? L("Nothing left. Undo with ⌘Z.")
                 : cleaning ? String(format: L("Taking %@ out of the microphone track too…"), recording.sideName)
                 : lane != nil ? String(format: L("Only %@ is selected. Delete silences this part, Trim the rest."), lane == 0 ? recording.micName : recording.sideName)
                 : wave.selection != nil ? L("Trim keeps the selection, Delete removes it.")
@@ -1323,7 +1445,7 @@ final class RecorderWindowController: NSWindowController, NSWindowDelegate, NSMe
     private var playheadFrames: Int64 { player.isPlaying ? player.position : pausedAt }
 
     @objc func togglePlay(_ s: Any?) {
-        guard state == .stopped, hasAudio else { return }
+        guard state == .stopped, hasAudio, !gaining || player.isPlaying else { return }
         if player.isPlaying { pausedAt = player.position; player.stop(); ticker?.invalidate(); ticker = nil }
         else {
             if pausedAt >= ClipEdit.length(recording.clips) { pausedAt = 0 }
@@ -1384,6 +1506,122 @@ final class RecorderWindowController: NSWindowController, NSWindowDelegate, NSMe
         cleanIfNeeded()
         refresh()
     }
+    // MARK: volume of a part (one track)
+
+    private(set) var gaining = false
+    private var volumeDragging = false
+    /// What the volume slider acts on: the selection (0), else the clip under the playhead when there are several (1), else everything kept (2).
+    private var volumeTarget: (kind: Int, parts: [Range<Int64>]) {
+        if let sel = wave.selection { return (0, ClipEdit.slice(recording.clips, sel)) }
+        let starts = ClipEdit.starts(recording.clips)
+        if recording.clips.count > 1, let i = starts.lastIndex(where: { $0 <= playheadFrames }) { return (1, [recording.clips[min(i, recording.clips.count - 1)]]) }
+        return (2, recording.clips)
+    }
+    /// The level where `parts` start (what the slider shows).
+    private func volumeNow(_ parts: [Range<Int64>]) -> Float {
+        guard let at = parts.first?.lowerBound else { return 0 }
+        return recording.gains.first { $0.range.contains(at) }?.db ?? 0
+    }
+    /// The label follows the drag; the change itself is made once, when the slider is let go (one undo step).
+    @objc private func volumeChanged(_ s: Any?) {
+        let e = NSApp.currentEvent
+        if e?.clickCount == 2 { volumeSlider.doubleValue = 0 }
+        volumeDragging = e?.type == .leftMouseDragged || e?.type == .leftMouseDown
+        if volumeDragging { refresh() } else { setVolume(db: volumeSlider.doubleValue.rounded()) }
+    }
+    /// The volume of the slider's target, in dB (−30 and below: silent).
+    func setVolume(db: Double) {
+        volumeDragging = false
+        guard state == .stopped, hasAudio, !recording.hasSide else { return }
+        setGains(ClipEdit.setGain(recording.gains, volumeTarget.parts, Float(max(Double(Recording.Gain.off), min(12, db)))), L("Volume Change"))
+        refresh()
+    }
+    private func setGains(_ new: [Recording.Gain], _ name: String) {
+        let old = recording.gains
+        guard new != old else { return }
+        if player.isPlaying { pausedAt = player.position; player.stop() }
+        ticker?.invalidate(); ticker = nil
+        edits.groupsByEvent = false
+        edits.beginUndoGrouping()
+        edits.registerUndo(withTarget: self) { $0.setGains(old, name) }
+        edits.setActionName(name)
+        edits.endUndoGrouping()
+        recording.gains = new
+        recording.saved = false
+        gaining = true                               // Play waits for the file with the new levels (Save works them out itself)
+        let r = recording
+        r.renderGains { [weak self] in
+            guard let self, self.recording === r, r.gainMap != nil else { return }      // a later change is still being written
+            self.gaining = false
+            self.player.load(r); self.player.setLevels(r.micLevel, r.sideLevel)
+            self.refresh()
+        }
+        refresh()
+    }
+
+    // MARK: an audio file opened for editing
+
+    /// Edit Audio: a window on a working copy of `url` (read in off the main thread; the file itself is only ever read).
+    /// `export` opens the Save sheet as soon as it is read (Export Audio As… from the player).
+    static func edit(_ url: URL, audioIndex: Int? = nil, export: Bool) {
+        if !all.contains(where: { $0.editing != nil }) { AudioImport.sweep() }
+        if let open = all.first(where: { $0.editing == url && $0.editingTrack == audioIndex }) {
+            open.window?.makeKeyAndOrderFront(nil)
+            if export { if open.importing { open.exportWhenRead = true } else { open.saveDocument(nil) } }
+            return
+        }
+        let wc = RecorderWindowController()
+        wc.beginEditing(url, audioIndex: audioIndex, export: export)
+        wc.showWindow(nil); wc.window?.makeKeyAndOrderFront(nil)
+    }
+    /// Two addresses of one file: the same path, or, when both exist, the same file on disk (another spelling of its name on a
+    /// volume that ignores case, a link to it).
+    static func sameFile(_ a: URL, _ b: URL) -> Bool {
+        let x = a.resolvingSymlinksInPath().standardizedFileURL, y = b.resolvingSymlinksInPath().standardizedFileURL
+        if x.path == y.path { return true }
+        guard let i = (try? x.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier, let j = (try? y.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier else { return false }
+        return i.isEqual(j)
+    }
+    /// The sound track being edited, of a file with several (nil: its only or best one).
+    private(set) var editingTrack: Int?
+    func beginEditing(_ url: URL, audioIndex: Int? = nil, export: Bool, then: (() -> Void)? = nil) {
+        editingTrack = audioIndex
+        editing = url; state = .stopped; importing = true; exportWhenRead = export
+        window?.title = String(format: L("Edit Audio: %@"), url.lastPathComponent)
+        window?.representedURL = url
+        refresh()
+        let stop = importStop
+        var last = 0.0
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result { try AudioImport.read(url, audioIndex: audioIndex, stop: { stop.open }) { f in
+                guard f - last >= 0.01 else { return }
+                last = f
+                DispatchQueue.main.async { [weak self] in guard let self, self.importing else { return }; self.importProgress = f; self.refresh() }
+            } }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !stop.open else { if case .success(let r) = result { r.removeFiles(trash: false) }; return }
+                self.importing = false
+                switch result {
+                case .success(let r):
+                    self.recording.removeFiles(trash: false)
+                    self.recording = r
+                    r.saved = true                          // nothing to lose until an edit is made
+                    self.player.load(r); self.player.setLevels(1, 1)
+                    self.pausedAt = 0
+                    self.refresh()
+                    RecorderWindowController.warmSavePanel()
+                    if self.exportWhenRead { self.exportWhenRead = false; self.saveDocument(nil) }
+                case .failure(let e):
+                    self.importFailed = (e as? LocalizedError)?.errorDescription ?? e.localizedDescription
+                    self.refresh()
+                }
+                then?()
+            }
+        }
+    }
+    /// Export Audio As… (⇧⌘E): in this window the same sheet as Save.
+    @objc func exportAudio(_ s: Any?) { saveDocument(s) }
+
     /// The first time part of the Mac's side is silenced: the microphone heard the speakers too, so a copy of it with the
     /// Mac's sound taken out is made (off the main thread) and used for those parts. Until it is there they play as recorded.
     private(set) var cleaning = false
@@ -1453,7 +1691,7 @@ final class RecorderWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     /// Start Over: back to an empty recorder in the same window. An unsaved recording asks first and goes to the Trash.
     @objc func startOver(_ s: Any?) {
-        guard state == .stopped, !saving, let w = window else { return }   // a running export still reads the working file
+        guard state == .stopped, !saving, editing == nil, let w = window else { return }   // a running export still reads the working file
         guard hasAudio, !recording.saved else { resetRecording(trash: false); return }
         let a = NSAlert()
         a.messageText = L("Start over?")
@@ -1487,8 +1725,8 @@ final class RecorderWindowController: NSWindowController, NSWindowDelegate, NSMe
         case #selector(redoEdit(_:)): item.title = edits.canRedo ? String(format: L("Redo %@"), edits.redoActionName) : L("Redo"); return edits.canRedo
         case #selector(trim(_:)): return state == .stopped && wave.selection != nil
         case #selector(split(_:)): return state == .stopped && canSplit
-        case #selector(deleteSelection(_:)), #selector(saveDocument(_:)): return state == .stopped && hasAudio
-        case #selector(startOver(_:)): return state == .stopped && !saving
+        case #selector(deleteSelection(_:)), #selector(saveDocument(_:)), #selector(exportAudio(_:)): return state == .stopped && hasAudio
+        case #selector(startOver(_:)): return state == .stopped && !saving && editing == nil
         case #selector(toggleCleanMicrophone(_:)): item.state = recording.useClean ? .on : .off; return state == .stopped && recording.hasSide && !recording.sideMutes.isEmpty
         default: return true
         }
@@ -1551,10 +1789,16 @@ final class RecorderWindowController: NSWindowController, NSWindowDelegate, NSMe
         }
         let follow = PopupFollower(setType); popup.target = follow; popup.action = #selector(PopupFollower.changed)
         setType()
-        panel.nameFieldStringValue = recording.url.deletingPathExtension().lastPathComponent
+        panel.nameFieldStringValue = recording.exportName ?? recording.url.deletingPathExtension().lastPathComponent
         panel.beginSheetModal(for: w) { [self] r in
             _ = follow                                                // kept alive while the panel is up
             guard r == .OK, let url = panel.url else { closeAfterSave = false; return }
+            // the file being edited is only ever read: a save that failed half way would leave neither the old sound nor the new
+            if let src = editing, RecorderWindowController.sameFile(url, src) {
+                closeAfterSave = false
+                status.stringValue = L("Not saved: choose another name. FFWD doesn't write over the file being edited."); status.isHidden = false
+                return
+            }
             let format = formats[popup.indexOfSelectedItem], separately = each.state == .on && !each.isHidden
             let level = quality.isEnabled ? quality.indexOfSelectedItem : nil
             UserDefaults.standard.set(format.rawValue, forKey: "recordingFormat")
@@ -1592,12 +1836,13 @@ final class RecorderWindowController: NSWindowController, NSWindowDelegate, NSMe
         if state == .recording { stopRecording() }
         guard hasAudio, !recording.saved else { return true }
         let a = NSAlert()
-        a.messageText = L("Save this recording?")
-        a.informativeText = L("It hasn't been saved. Delete moves it to the Trash.")
-        a.addButton(withTitle: L("Save…")); a.addButton(withTitle: L("Cancel")); a.addButton(withTitle: L("Delete"))
+        let copy = editing != nil                     // an edited file: only the working copy goes, and the file itself was never changed
+        a.messageText = copy ? L("Save the edited audio as a new file?") : L("Save this recording?")
+        a.informativeText = copy ? String(format: L("“%@” itself is unchanged. Without saving, the edits are lost."), editing!.lastPathComponent) : L("It hasn't been saved. Delete moves it to the Trash.")
+        a.addButton(withTitle: L("Save…")); a.addButton(withTitle: L("Cancel")); a.addButton(withTitle: copy ? L("Don't Save") : L("Delete"))
         a.beginSheetModal(for: sender) { [self] r in
             if r == .alertFirstButtonReturn { closeAfterSave = true; saveDocument(nil) }
-            else if r == .alertThirdButtonReturn { recording.saved = true; discardToTrash = true; sender.close() }
+            else if r == .alertThirdButtonReturn { recording.saved = true; discardToTrash = !copy; sender.close() }
         }
         return false
     }
@@ -1607,6 +1852,7 @@ final class RecorderWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     func windowWillClose(_ n: Notification) {
         if state == .recording { stopRecording() }
+        importStop.open = true                        // a file still being read in: its working copy removes itself
         player.stop(); ticker?.invalidate()
         if discardToTrash { recording.removeFiles(trash: true) }
         removeWorkingFileIfDone()
@@ -1655,6 +1901,8 @@ final class WaveformView: NSView {
     /// Two tracks: the microphone in the upper lane, the Mac's side in the lower, each drawn at its level.
     private var side: [Float]?, levels: (Float, Float) = (1, 1), names = ("", "")
     var lanes: Int { side == nil ? 1 : 2 }
+    /// Said in the well while it is empty and nothing is being recorded (an audio file still being read in).
+    var emptyNote: String? { didSet { if emptyNote != oldValue { needsDisplay = true } } }
     private var dragStart: Int64?
     /// The trackpad view of a finished recording: `zoom` times magnified from `origin` (the frame at the left edge),
     /// with the bars `gain` times taller. Pinch zooms, a sideways swipe moves along, a swipe up or down changes the height.
@@ -1750,6 +1998,7 @@ final class WaveformView: NSView {
             note(L("Space to record"), mid)
             return
         }
+        if !live, cols.isEmpty, let emptyNote { note(emptyNote, mid) }
         if !live, !cols.isEmpty, max(peaks.max() ?? 0, side?.max() ?? 0) < 0.0005 { note(L("No sound was recorded"), mid) }       // a flat line alone reads as a fault
         if let s = selection, !live {
             NSColor.controlAccentColor.withAlphaComponent(0.25).setFill()
@@ -1821,6 +2070,7 @@ final class ClipPlayer {
     private let level = AVAudioUnitEQ(numberOfBands: 1), level2 = AVAudioUnitEQ(numberOfBands: 1)      // only their overall gain is used (a player node's volume stops at 1)
     /// 0 in the test harness, which plays without making a sound.
     static var volume: Float = 1
+    private var gained: AVAudioFile?, gainMap: [(range: Range<Int64>, at: Int64)] = []      // one track: its louder and quieter parts, laid end to end
     private var file: AVAudioFile?, file2: AVAudioFile?, cleaned: AVAudioFile?      // cleaned: the microphone without the Mac's sound, for where the Mac's side is silenced
     private var startFrame: Int64 = 0, endFrame: Int64 = 0, gen = 0
     private(set) var isPlaying = false
@@ -1863,6 +2113,9 @@ final class ClipPlayer {
         mutes = (r.micMutes, r.sideMutes)
         cleaned = r.hasSide && r.useClean && r.clean == .ready ? try? AVAudioFile(forReading: r.cleanURL) : nil
         if let c = cleaned, c.processingFormat != file?.processingFormat { cleaned = nil }
+        gainMap = r.hasSide ? [] : r.gainMap ?? []
+        gained = gainMap.isEmpty ? nil : try? AVAudioFile(forReading: r.gainURL)
+        if gained == nil || gained?.processingFormat != file?.processingFormat { gained = nil; gainMap = [] }
         wired = false                                // the next recording in this window may have another format
     }
     func setLevels(_ mic: Float, _ side: Float) {
@@ -1901,7 +2154,12 @@ final class ClipPlayer {
             let n = Int64(c.count), lo = max(t, at), hi = min(stopAt, at + n)
             if hi > lo {
                 let part = (c.lowerBound + lo - at)..<(c.lowerBound + hi - at)
-                lay(node, file, part, file2 == nil ? [] : mutes.0, other: cleaned, swaps: mutes.1)
+                if let gained {                  // each gained stretch from its place in the gain file, the rest as recorded
+                    ClipEdit.pieces(part, by: gainMap.map(\.range)) { r, inside in
+                        guard inside, let m = gainMap.first(where: { $0.range.contains(r.lowerBound) }) else { node.scheduleSegment(file, startingFrame: r.lowerBound, frameCount: AVAudioFrameCount(r.count), at: nil); return }
+                        node.scheduleSegment(gained, startingFrame: m.at + r.lowerBound - m.range.lowerBound, frameCount: AVAudioFrameCount(r.count), at: nil)
+                    }
+                } else { lay(node, file, part, file2 == nil ? [] : mutes.0, other: cleaned, swaps: mutes.1) }
                 if let file2 { lay(node2, file2, part, mutes.1) }
                 scheduled = true
             }
@@ -2069,5 +2327,89 @@ final class MP3Writer {
     private func put(_ n: Int32) throws {
         guard n >= 0 else { throw RecorderError.export(String(format: L("The MP3 encoder stopped (error %d)."), Int(n))) }
         if n > 0 { try out.write(contentsOf: Data(bytes[0..<Int(n)])) }
+    }
+}
+
+
+// MARK: - Edit Audio
+
+/// Reads an audio file into a `Recording` (the recorder's working format: 16-bit PCM in a CAF), so the recorder's editor
+/// and its four export formats work on any file FFWD plays. Decoded by the bundled FFmpeg, as the player does; more than
+/// two channels are mixed to stereo and rates above 48 kHz brought down to it (what every export format takes).
+enum AudioImport {
+    enum Failure: LocalizedError {
+        case unreadable, stopped, space(need: Int64, free: Int64)
+        var errorDescription: String? {
+            switch self {
+            case .unreadable: return L("FFWD can't read the sound in this file.")
+            case .stopped: return L("Stopped.")
+            case .space(let need, let free):
+                let f = ByteCountFormatter()
+                return String(format: L("Not enough room on the disk: editing this file needs a working copy of about %@, and %@ is free."), f.string(fromByteCount: need), f.string(fromByteCount: free))
+            }
+        }
+    }
+    /// Disk space left alone beyond the working copy.
+    static let spare: Int64 = 1 << 30
+
+    /// More than two channels mixed to two (AVAudioConverter only keeps the first two, which drops a film's dialogue):
+    /// left and right as they are, the centre and the surrounds at 0.707, the bass channel left out, then brought back
+    /// under full scale. FFmpeg's order: L R C LFE, then pairs of surrounds; four channels are taken as L R and two surrounds.
+    static func stereo(_ b: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        let n = Int(b.format.channelCount), frames = Int(b.frameLength)
+        guard n > 2 else { return b }
+        guard let f = AVAudioFormat(standardFormatWithSampleRate: b.format.sampleRate, channels: 2), let o = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: b.frameLength),
+              let src = b.floatChannelData, let dst = o.floatChannelData else { return nil }
+        o.frameLength = b.frameLength
+        var plan: [(from: Int, to: Int, k: Float)] = [(0, 0, 1), (1, 1, 1)]
+        if n == 3 || n >= 5 { plan += [(2, 0, 0.707), (2, 1, 0.707)] }
+        for c in (n == 4 ? 2 : 4)..<max(n == 4 ? 2 : 4, n) { plan.append((c, (c - (n == 4 ? 2 : 4)) % 2, 0.707)) }
+        let scale = 1 / max(1, plan.filter { $0.to == 0 }.reduce(Float(0)) { $0 + $1.k } / 1.707)      // 5.1 keeps its level; wider layouts come down a little
+        for side in 0..<2 {
+            memset(dst[side], 0, frames * MemoryLayout<Float>.size)
+            for p in plan where p.to == side { let k = p.k * scale; for i in 0..<frames { dst[side][i] += src[p.from][i] * k } }
+            for i in 0..<frames { dst[side][i] = max(-1, min(1, dst[side][i])) }
+        }
+        return o
+    }
+
+    /// Working copies left by a quit or a crash while a file was open for editing: removed before the next one is made
+    /// (called only while no edit window is open; they are copies, the files they came from were never touched).
+    static func sweep() {
+        let fm = FileManager.default
+        for name in (try? fm.contentsOfDirectory(atPath: Recording.directory.path)) ?? [] where name.hasPrefix("Edit ") && name.hasSuffix(".caf") {
+            try? fm.removeItem(at: Recording.directory.appendingPathComponent(name))
+        }
+    }
+
+    /// `audioIndex`: the sound track to take from a file with several (the one playing), as the player counts them.
+    static func read(_ url: URL, audioIndex: Int? = nil, stop: () -> Bool = { false }, progress: (Double) -> Void = { _ in }) throws -> Recording {
+        guard let (d, a) = FFAudioPlayback.open(url, audioIndex: audioIndex), let dec = AudioDecoder(a) else { throw Failure.unreadable }
+        let inFormat = dec.output, length = d.duration
+        guard inFormat.sampleRate >= 4000, let format = AVAudioFormat(standardFormatWithSampleRate: min(48000, inFormat.sampleRate), channels: min(2, inFormat.channelCount)) else { throw Failure.unreadable }
+        // 16-bit PCM is about 690 MB an hour in stereo: checked before a byte is written
+        if length.isFinite, length > 0 {
+            let need = Int64(min(length, 360_000) * format.sampleRate) * Int64(format.channelCount) * 2
+            if let free = (try? Recording.directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage, free < need + spare {
+                throw Failure.space(need: need, free: free)
+            }
+        }
+        let stem = url.deletingPathExtension().lastPathComponent
+        let r = Recording(url: Recording.directory.appendingPathComponent("Edit \(UUID().uuidString.prefix(8)).caf"))
+        r.source = url; r.exportName = stem + " edited"
+        let refit = Resampler()
+        dec.reset(at: d.startSeconds)
+        var done = 0.0
+        while let b = dec.read(16384) {
+            if stop() { r.finish(); r.removeFiles(trash: false); throw Failure.stopped }
+            guard let two = stereo(b), let c = refit.convert(two, to: format), c.frameLength > 0 else { continue }
+            r.append(c)
+            if let e = r.writeError { r.finish(); r.removeFiles(trash: false); throw e }
+            done += Double(b.frameLength) / inFormat.sampleRate
+            if length > 0 { progress(min(1, done / length)) }
+        }
+        r.finish()
+        guard r.frames > 0 else { r.removeFiles(trash: false); throw Failure.unreadable }
+        return r
     }
 }

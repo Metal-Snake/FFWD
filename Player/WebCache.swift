@@ -114,7 +114,40 @@ enum WebCache {
     /// A window that played this page closed: with "While the window is open", its file goes.
     static func windowClosed(_ page: URL) {
         cancel(page)
-        if keepDays == 0 { remove(folder(page)) }
+        let saved = movedOut.remove(key(page)) != nil
+        if keepDays == 0 || saved { remove(folder(page)) }
+    }
+
+    // MARK: Save Video As…
+
+    /// Pages whose file the user saved elsewhere while a window still played the cached one: it goes when that window closes.
+    private static var movedOut = Set<String>()                     // main thread only
+    /// The saved file of a page and its title, without counting as a play.
+    static func saved(_ page: URL) -> (file: URL, title: String)? {
+        let dir = folder(page), f = dir.appendingPathComponent("video.mp4")
+        guard let e = entry(dir), FileManager.default.fileExists(atPath: f.path) else { return nil }
+        return (f, e.title)
+    }
+    /// A file name from a video's title: no slashes or colons, no leading dot, 120 characters at most.
+    static func fileName(_ title: String) -> String {
+        var t = title.components(separatedBy: CharacterSet(charactersIn: "/:\\").union(.controlCharacters).union(.newlines)).joined(separator: " ")
+        t = t.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ".")))
+        return t.isEmpty ? "Video" : String(t.prefix(120))
+    }
+    /// A whole copy at `dest`, made beside it first (on one APFS disk it shares the original's storage until either changes).
+    static func copy(_ src: URL, to dest: URL) throws {
+        let fm = FileManager.default, tmp = dest.deletingLastPathComponent().appendingPathComponent(".ffwd-\(UUID().uuidString).\(dest.pathExtension)")
+        do {
+            try fm.copyItem(at: src, to: tmp)
+            if fm.fileExists(atPath: dest.path) { _ = try fm.replaceItemAt(dest, withItemAt: tmp) } else { try fm.moveItem(at: tmp, to: dest) }
+        } catch { try? fm.removeItem(at: tmp); throw error }
+    }
+    /// Moves a page's saved video out of the cache to `dest` (replacing what the Save panel was allowed to replace). A window still
+    /// playing it keeps its copy until it closes: on one disk that copy shares its storage with the new file, so nothing is doubled.
+    @MainActor static func moveOut(_ page: URL, to dest: URL, playing: Bool) throws {
+        guard let s = saved(page) else { throw CocoaError(.fileNoSuchFile) }
+        try copy(s.file, to: dest)                              // complete beside the destination first: a failed copy never costs the cached file
+        if playing { movedOut.insert(key(page)) } else { remove(folder(page)) }
     }
 
     // MARK: downloading

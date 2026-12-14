@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         if Bundle.main.bundleIdentifier != nil { DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) { WebCache.prune() } }   // old saved web videos go
+        if Bundle.main.bundleIdentifier != nil { FrameStats.on = true }       // late pictures are counted for the bug report (one locked add per picture)
         buildMenu()
         let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
         if !args.isEmpty { open(args.map { URL(fileURLWithPath: $0) }) }
@@ -129,6 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// closed yet, so this isn't asked.)
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { openedAny }
     func applicationWillTerminate(_ n: Notification) {
+        ConvertJob.cancelAll()                              // no encoder outlives FFWD, no half file is left
         Diagnostics.quitting()
         windows.forEach { $0.view.savePosition() }
         PlaybackMemory.flush(wait: true)
@@ -779,7 +781,8 @@ final class PlayerView: NSView {
     func takeAirPlayPicker() -> AVRoutePickerView? { controls.takeAirPlayView() }
     func adoptAirPlayPicker(_ v: AVRoutePickerView) { controls.adoptAirPlayView(v) }
     private(set) var loopOne = UserDefaults.standard.bool(forKey: "loop")
-    private(set) var abA: Double?, abB: Double?
+    private(set) var abA: Double? { didSet { controls.loop = (abA, abB) } }
+    private(set) var abB: Double? { didSet { controls.loop = (abA, abB) } }
     private var abSeekPending = false, abSeekAt = 0.0
     /// Picture in Picture belongs to the window (it outlives a video): the view asks whether it is on and asks for the switch.
     var pipOn: () -> Bool = { false }
@@ -940,6 +943,7 @@ final class PlayerView: NSView {
         controls.scrubber.onEnd = { [weak self] in self?.endDrag() }
         controls.scrubber.onStep = { [weak self] by in self?.skip(by) }
         controls.scrubber.onHover = { [weak self] f in self?.preview(at: f) }
+        controls.scrubber.onOptionClick = { [weak self] in self?.toggleSeekWave() }
         controls.onPlay = { [weak self] in self?.togglePlay() }
         controls.setRate(rate)        // before any video loads too (a blank player would show the bare word "Button")
         controls.onRate = { [weak self] v in self?.showSpeedMenu(from: v) }
@@ -964,7 +968,9 @@ final class PlayerView: NSView {
         addSubview(previewBubble)
         addSubview(infoPanel)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect, .mouseEnteredAndExited], owner: self))
-        hdrObservers = [NotificationCenter.default.addObserver(forName: HDRMode.changed, object: nil, queue: .main) { [weak self] _ in self?.hdrModeChanged() },
+        hdrObservers = [NotificationCenter.default.addObserver(forName: SeekWave.changed, object: nil, queue: .main) { [weak self] _ in self?.applySeekWave() },
+                        NotificationCenter.default.addObserver(forName: HDRMode.changed, object: nil, queue: .main) { [weak self] _ in self?.hdrModeChanged() },
+                        NotificationCenter.default.addObserver(forName: Picture.adjusted, object: nil, queue: .main) { [weak self] _ in self?.pictureAdjusted() },
                         NotificationCenter.default.addObserver(forName: PlayerStyle.changed, object: nil, queue: .main) { [weak self] _ in
                             guard let self else { return }
                             self.styleBadges()
@@ -1001,7 +1007,7 @@ final class PlayerView: NSView {
 
     private var hdrObservers: [NSObjectProtocol] = []
     /// Switches between Default and Vivid (menu command and Settings both land here through `HDRMode.changed`).
-    func toggleHDRMode() { HDRMode.current = HDRMode.current == .vivid ? .standard : .vivid }
+    func toggleHDRMode() { Picture.next() }
     /// The video is PQ or HLG: from the stream's description for FFWD's own player, from the pictures seen for FFmpeg.
     private var isHDRVideo: Bool {
         if let f = index?.format, let t = CMFormatDescriptionGetExtension(f, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String {
@@ -1011,9 +1017,23 @@ final class PlayerView: NSView {
     }
     private func hdrModeChanged() {
         guard !tornDown, backend != nil else { return }
-        flash(hud, isHDRVideo ? HDRMode.current.title : HDRMode.current.plainTitle)
+        if let p = Picture.active { flash(hud, String(format: pictureAdjustable || p.isNeutral ? L("Picture: %@") : L("Picture: %@ (its sliders can’t change this video)"), p.name), width: pictureAdjustable ? nil : 420) }
+        else { flash(hud, isHDRVideo ? HDRMode.current.title : HDRMode.current.plainTitle) }
         redrawForHDRMode()
     }
+    /// A preset's slider moved (Settings › Appearance): no badge; a paused picture is decoded again at most 30 times a second,
+    /// with the newest figures (each redraw is a decode; a drag sends hundreds of changes).
+    private var adjustWork: DispatchWorkItem?
+    private func pictureAdjusted() {
+        guard !tornDown, backend != nil else { return }
+        guard adjustWork == nil else { return }
+        let w = DispatchWorkItem { [weak self] in self?.adjustWork = nil; self?.redrawForHDRMode() }
+        adjustWork = w; DispatchQueue.main.asyncAfter(deadline: .now() + 0.033, execute: w)
+    }
+    /// AVPlayer's pictures never pass through FFWD (web videos, AirPlay hand-overs, rotated and embedded-caption files), so a preset's
+    /// sliders can't reach them: the badge says so. (Core Image filters on its layer were tried 2026-12-13: the layer lost the video's
+    /// rotation and showed no change.)
+    var pictureAdjustable: Bool { backend is NativePlayback || backend is FFPlayback }
     /// Pictures already queued were mapped the old way: decode the current one again (same frame, play state kept).
     private func redrawForHDRMode() {
         guard !tornDown, let b = backend, b is NativePlayback || b is FFPlayback else { return }
@@ -1115,6 +1135,7 @@ final class PlayerView: NSView {
                     chapters = d.chapters
                     adopt(snd)
                     duration = snd.duration
+                    previewSound(url)
                 } else if !remote, !forceAVPlayer, let (native, idx) = early != nil ? early : await NativePlayback.make(asset: asset, audioIndex: startAudio) {
                     // decodes only a few frames ahead: about 100 MB less than AVPlayer for 4K
                     adopt(native, index: idx, url)
@@ -1196,6 +1217,7 @@ final class PlayerView: NSView {
                 // no pictures (Opus, Ogg Vorbis, APE…, or video nothing here decodes): the sound alone
                 adopt(snd)
                 duration = snd.duration
+                previewSound(url)
             } else { openFailed = true; flash(status, L("Can't open this file"), hold: true); return }
             // closed, or moved on to another video, while this one was opening: it must not start playing
             if tornDown { backend?.teardown(); return }
@@ -1293,7 +1315,20 @@ final class PlayerView: NSView {
         duration = index.duration
     }
 
-    /// Sound-only files: a large dim waveform where the picture would be, so the window isn't just black.
+    /// A file of the user's own with sound and no picture: what Edit Audio and Export Audio As… work on.
+    var isSoundFile: Bool { soundArt.superlayer != nil && loadedURL?.isFileURL == true && !tornDown }
+    /// The file's cover is up (not the waveform symbol).
+    private(set) var hasAlbumArt = false
+    /// Edit Audio… (⌘E) and Export Audio As… (⇧⌘E): the recorder's editor on a working copy of this file; this player pauses so the two don't sound together.
+    func editAudio(export: Bool) {
+        guard isSoundFile, let url = loadedURL else { flash(hud, export ? L("Export Audio As… is for audio files") : L("Edit Audio is for audio files"), width: 340); return }
+        if playingOrResuming { togglePlay() }
+        RecorderWindowController.edit(url, audioIndex: audioNames.count > 1 ? audioChoice : nil, export: export)
+    }
+    @objc func exportAudio(_ s: Any?) { editAudio(export: true) }
+
+    /// Sound-only files: the file's cover where the picture would be, and until it is read (or when there is none) a large
+    /// dim waveform, so the window isn't just black.
     private func showSoundArt() {
         let config = NSImage.SymbolConfiguration(pointSize: 96, weight: .light)
             .applying(NSImage.SymbolConfiguration(paletteColors: [NSColor(white: 1, alpha: 0.3)]))
@@ -1305,6 +1340,34 @@ final class PlayerView: NSView {
         soundArt.contentsGravity = .center
         soundArt.frame = videoHost.bounds
         videoHost.addSublayer(soundArt)
+        guard let url = loadedURL, url.isFileURL else { return }
+        Task { @MainActor [weak self] in
+            guard let art = await Task.detached(priority: .utility, operation: { await AlbumArt.image(url) }).value, let self, !self.tornDown, self.soundArt.superlayer != nil else { return }
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            self.soundArt.contents = art; self.soundArt.contentsGravity = .resizeAspect; self.soundArt.minificationFilter = .trilinear
+            CATransaction.commit()
+            self.hasAlbumArt = true
+        }
+    }
+    /// The hover preview of a sound-only file played by FFWD's own output: the waveform around the pointer.
+    private func previewSound(_ url: URL) {
+        previewSource = AudioPeaks(url: url, audioIndex: startAudio)
+        previewBubble.aspect = 3
+        applySeekWave()
+    }
+    /// The seek bar as this file's waveform, or the plain bar again (`SeekWave.on`; only a file with an `AudioPeaks`).
+    private func applySeekWave() {
+        guard let peaks = previewSource as? AudioPeaks else { return }
+        let bar = controls.scrubber
+        guard SeekWave.on, duration > 0 else { peaks.watch(nil); bar.wave = nil; return }
+        bar.waveLength = max(1, Int(duration * AudioPeaks.perSecond)); bar.wave = bar.wave ?? []
+        peaks.watch { [weak self] bins, _ in guard let self, !self.tornDown, SeekWave.on else { return }; self.controls.scrubber.wave = bins }
+    }
+    /// ⌥-click on the seek bar and View › Waveform Seek Bar. Kept for every audio file; a video's bar stays a bar.
+    func toggleSeekWave() {
+        guard previewSource is AudioPeaks else { flash(hud, L("The waveform seek bar is for audio files"), width: 340); return }
+        SeekWave.on.toggle()
+        flash(hud, SeekWave.on ? L("Seek bar: Waveform") : L("Seek bar: Plain"))
     }
 
     /// Start the UI clock if it has stopped (playing began, the controls came back, a seek, a setting changed).
@@ -1401,6 +1464,7 @@ final class PlayerView: NSView {
         NowPlaying.shared.release(self)
         infoTask?.cancel()
         engine?.stop()
+        (previewSource as? AudioPeaks)?.stop()
         clock?.invalidate()
         backend?.teardown()
         if let p = inheritedPlayer { inheritedPlayer = nil; p.replaceCurrentItem(with: nil) }   // chosen while paused and never played
@@ -2167,6 +2231,77 @@ final class PlayerView: NSView {
         flash(hud, String(format: L("Subtitle delay %@"), Self.delayText(subtitleDelay)))
     }
 
+    private static let videoSavePanel = NSSavePanel()       // kept, like the app's other panels (see `mediaPanel`)
+    private static let saveFormat = SaveFormatView()
+    /// File › Save Video As… (owner 2026-12-13). Same as original: a web video's saved copy moves out of the cache to the place
+    /// chosen (still downloading: the place is asked now and the file put there when it is ready); a file on disk is copied.
+    /// Or H.265 in an MP4: by the Mac's own encoder, or by the user's HandBrake when it is installed (`ConvertJob`).
+    func saveWebVideo() {
+        guard let url = loadedURL, let w = window, url.isFileURL || webPage != nil else { flash(hud, L("This video can't be saved: it plays straight from its address"), width: 440); return }
+        let page = webPage, have = page.flatMap { WebCache.saved($0) }
+        if page != nil, have == nil, !(WebCache.enabled && YTDLP.executable != nil) {
+            flash(hud, L("Turn on downloading web videos in Settings › General to save this one"), width: 480); return
+        }
+        let local = page == nil ? url : nil                         // a file of the user's own: never moved, only copied or converted
+        let title = have?.title ?? (page != nil ? (cacheTitle.isEmpty ? resolvedTitle ?? "" : cacheTitle) : url.deletingPathExtension().lastPathComponent)
+        let srcExt = local?.pathExtension.lowercased() ?? "mp4"
+        Task { @MainActor [weak self] in
+            // the Mac's own encoder reads what AVFoundation reads (a saved web video is always an MP4)
+            let fast = local == nil ? true : ((try? await AVURLAsset(url: url).load(.isPlayable)) == true)
+            guard let self, !self.tornDown || page != nil else { return }
+            let p = Self.videoSavePanel, f = Self.saveFormat
+            f.hasPicture = !self.isSoundFile; f.sourceExtension = srcExt; f.fastPossible = fast
+            let base = WebCache.fileName(title)
+            func name(_ k: ConvertPrefs.Kind) {
+                let ext = k == .original ? srcExt : "mp4"
+                let stem = (p.nameFieldStringValue as NSString).deletingPathExtension
+                p.allowedContentTypes = UTType(filenameExtension: ext).map { [$0] } ?? []
+                p.nameFieldStringValue = (stem.isEmpty ? base : stem) + "." + ext
+            }
+            p.canCreateDirectories = true; p.accessoryView = f; p.isExtensionHidden = false
+            // a file of the user's own: a name that can't be mistaken for the original's
+            p.nameFieldStringValue = base + (local != nil && f.kind != .original ? "-h265" : local != nil ? " copy" : "")
+            name(f.kind)
+            f.onKind = { k in
+                if local != nil { p.nameFieldStringValue = base + (k == .original ? " copy" : "-h265") }
+                name(k)
+            }
+            p.beginSheetModal(for: w) { [weak self] r in
+                f.onKind = nil
+                guard r == .OK, let dest = p.url else { return }
+                let opts = f.chosen, win = self?.window
+                if let local, dest.standardizedFileURL == local.standardizedFileURL { self?.saveNote(L("Choose another name: that is the video itself"), in: win); NSSound.beep(); return }
+                let run: (URL) -> Void = { src in
+                    if opts.kind == .original {
+                        do {
+                            if let page {
+                                // a window still showing this page keeps the cached copy until it closes
+                                let playing = NSApp.windows.contains { ($0.windowController as? PlayerWindowController)?.view.webPage.map(WebCache.key) == WebCache.key(page) }
+                                try WebCache.moveOut(page, to: dest, playing: playing)
+                            } else { try WebCache.copy(src, to: dest) }
+                            self?.saveNote(String(format: L("Saved to %@"), dest.deletingLastPathComponent().lastPathComponent), in: win)
+                        } catch { self?.saveNote(L("Couldn't save the video"), in: win); NSSound.beep(); Trace.log("save video: \(error)") }
+                    } else {
+                        ConvertWindowController(job: ConvertJob(source: src, destination: dest, options: opts)).run()
+                    }
+                }
+                if let local { run(local); return }
+                guard let page else { return }
+                if let s = WebCache.saved(page) { run(s.file); return }
+                // not on disk yet: join (or start) the download, and save when it lands; the window may have moved on to the file by then
+                if let self { self.flash(self.hud, L("Saving when the download finishes…"), width: 360) }
+                WebCache.fetch(page, title: self?.cacheTitle ?? "") { file in
+                    if let s = WebCache.saved(page), file != nil { run(s.file) } else { self?.saveNote(L("Couldn't download this video to save it"), in: win) }
+                }
+            }
+        }
+    }
+    /// A HUD line on whichever view the window shows now (a web video's view is replaced when its file is ready).
+    private func saveNote(_ text: String, in win: NSWindow? = nil) {
+        let v = tornDown ? ((win?.windowController as? PlayerWindowController)?.view ?? self) : self
+        v.flash(v.hud, text, width: 420)
+    }
+
     /// The frame on screen, at the video's own size, as a PNG in Pictures/FFWD.
     func takeScreenshot() {
         guard let b = backend, let url = loadedURL, !tornDown, duration > 0 || screenshotAsset != nil else { return }
@@ -2312,6 +2447,8 @@ final class PlayerView: NSView {
             case .mute: item.title = backend?.isMuted == true ? L("Unmute") : L("Mute")
             case .toggleController: item.title = controlsHiddenByUser ? L("Show Controls") : L("Hide Controls"); return true
             case .nextVideo, .previousVideo: return playlistCount() > 1
+            case .saveWebVideo: return loadedURL?.isFileURL == true || webPage != nil
+            case .editAudio, .exportAudio: return isSoundFile
             case .togglePlaylist:
                 item.title = playlistVisible() ? L("Hide Playlist") : L("Show Playlist")
                 return true                                    // with one video it says why there is no list
@@ -2320,8 +2457,9 @@ final class PlayerView: NSView {
                 return loadedURL != nil
             case .pinInfo: item.title = infoPinned ? L("Unpin Info") : L("Pin Info"); return loadedURL != nil
             case .pinControlBar: item.title = controlsPinned ? L("Unpin Controls") : L("Pin Controls"); return true
+            case .toggleSeekWave: item.state = SeekWave.on ? .on : .off; return previewSource is AudioPeaks
             case .videoFit: item.title = videoFit.menuTitle; return backend != nil
-            case .toggleHDRMode: item.title = HDRMode.current == .vivid ? L("Turn Vivid Off") : L("Turn Vivid On"); item.state = .off; return true   // a verb, as the HIG asks of toggled items ("Default" alone read as a state)
+            case .toggleHDRMode: item.title = L("Next Picture Mode"); item.state = .off; return true   // a verb, as the HIG asks of toggled items ("Default" alone read as a state)
             case .cycleAspect, .customAspect: if c.action == .customAspect { item.state = aspect.map { !AspectRatio.isPreset($0) } == true ? .on : .off }; return backend != nil && videoSize.width > 0
             case .setAspect: item.state = aspect.map { abs($0 - c.value) < 0.001 } == true ? .on : .off; return backend != nil && videoSize.width > 0
             case .resetAspect: item.state = aspect == nil ? .on : .off; return backend != nil && videoSize.width > 0
@@ -2393,8 +2531,12 @@ final class PlayerView: NSView {
             if playlistCount() > 1 { flash(hud, L(playlistVisible() ? "Playlist Shown" : "Playlist Hidden")) }
         case .pinInfo: togglePinInfo()
         case .pinControlBar: togglePinControls()
+        case .toggleSeekWave: toggleSeekWave()
         case .videoFit: cycleVideoFit()
         case .toggleHDRMode: toggleHDRMode()
+        case .saveWebVideo: saveWebVideo()
+        case .editAudio: editAudio(export: false)
+        case .exportAudio: editAudio(export: true)
         case .zoomIn: zoomStep(in: true)
         case .zoomOut: zoomStep(in: false)
         case .zoomReset: if pictureZoom > 1.001 { setPictureZoom(1, pan: .zero) } else { flash(hud, L("Whole picture")) }
@@ -2838,6 +2980,39 @@ final class PlayerView: NSView {
         }
     }
 
+    /// This video for Help › Submit Bug Report: what the info panel lists (without the file's name), how it is being played, how
+    /// evenly its pictures are timed, and the screen it is on. A report of judder had nothing to go on (a user, 2026-12-13).
+    func reportText() async -> String {
+        guard let url = loadedURL else { return "  (nothing open)\n" }
+        var out = url.isFileURL ? "  File type: .\(url.pathExtension.lowercased())\n" : "  A web video (\(webPage != nil ? "page through yt-dlp" : "direct address"))\n"
+        if url.isFileURL || webPage == nil {
+            let info = await MediaInfo.load(url, mkv: mkv, decoder: decoderName)
+            for sec in info.sections {
+                out += "  \(sec.title)\n"
+                for (k, v) in sec.rows where k != L("Name") { out += "    \(k): \(v)\n" }
+            }
+        }
+        guard !tornDown else { return out }
+        out += "  Playback\n    Player: \(backend.map { String(describing: type(of: $0)) } ?? "none") (\(decoderName))\n"
+        out += String(format: "    Speed: %.2f×, %@, at %.1f of %.1f s\n", rate, playingOrResuming ? "playing" : "paused", shownSeconds, duration)
+        out += "    Picture: \(HDRMode.current == .vivid ? "Vivid" : "Default")\(Picture.active.map { p in String(format: " with a preset (brightness %g, contrast %g, saturation %g, gamma %g, hue %g)", p.brightness, p.contrast, p.saturation, p.gamma, p.hue) } ?? ""), \(videoFit), video \(Int(videoSize.width))×\(Int(videoSize.height)) in a \(Int(bounds.width))×\(Int(bounds.height)) pt view\(window?.styleMask.contains(.fullScreen) == true ? ", full screen" : "")\n"
+        if let ix = index, ix.byPTS.count > 2, ix.timescale > 0 {
+            // gaps between pictures in the order they are shown: an uneven file judders in any player that doesn't smooth it
+            var gaps = [Double](); gaps.reserveCapacity(ix.byPTS.count)
+            var last = ix.samples[Int(ix.byPTS[0])].pts
+            for i in ix.byPTS.dropFirst() { let t = ix.samples[Int(i)].pts; gaps.append(Double(t - last) * 1000 / Double(ix.timescale)); last = t }
+            let sorted = gaps.sorted(), mid = sorted[sorted.count / 2], off = gaps.filter { abs($0 - mid) > max(0.5, mid * 0.1) }.count
+            out += String(format: "    Frame times: %d pictures, %.3f per second on average; gap between pictures median %.2f ms, shortest %.2f, longest %.2f; %d gaps (%.1f%%) more than 10%% off the median\n",
+                          ix.byPTS.count, Double(gaps.count) / max(0.001, gaps.reduce(0, +) / 1000), mid, sorted.first!, sorted.last!, off, Double(off) * 100 / Double(gaps.count))
+        } else { out += "    Frame times: not read for this player\n" }
+        if let sc = window?.screen {
+            let hz = sc.maximumFramesPerSecond, lo = sc.maximumRefreshInterval > 0 ? 1 / sc.maximumRefreshInterval : 0
+            out += String(format: "    Screen: up to %d Hz%@, %d×%d pt at %.0f×, extra brightness now %.1f×\n", hz, lo > 0 && Int(lo.rounded()) != hz ? String(format: " (variable, down to %.0f Hz)", lo) : "",
+                          Int(sc.frame.width), Int(sc.frame.height), sc.backingScaleFactor, sc.maximumExtendedDynamicRangeColorComponentValue)
+        }
+        return out
+    }
+
     private func setInfo(_ on: Bool) {
         if !on { infoPinned = false }
         infoPanel.isHidden = !on
@@ -3007,7 +3182,10 @@ final class ControlBar: NSView {
     private let fullButton = NSButton()
     var onMute: (() -> Void)?
     var onVolume: ((Float) -> Void)?
-    var duration: Double = 0 { didSet { refreshDuration(); needsLayout = true } }
+    var duration: Double = 0 { didSet { refreshDuration(); markLoop(); needsLayout = true } }
+    /// The A-B loop's points in seconds, shown on the seek bar as red lines (owner 2026-12-13).
+    var loop: (a: Double?, b: Double?) = (nil, nil) { didSet { markLoop() } }
+    private func markLoop() { scrubber.loopMarks = duration > 0 ? [loop.a, loop.b].compactMap { $0 }.map { max(0, min(1, $0 / duration)) } : [] }
     /// The right-hand time shows what is left ("-12:34") instead of the length; click it to switch.
     private var showRemaining = UserDefaults.standard.bool(forKey: "showRemaining")
     /// The playback speed: the time left is real time at this speed (10 minutes of video left at 2x shows "-5:00").
@@ -3305,10 +3483,24 @@ final class Scrubber: NSView {
     var onEnd: (() -> Void)?
     var onStep: ((Double) -> Void)?           // VoiceOver increment/decrement: seconds to skip
     var onHover: ((Double?) -> Void)?         // pointer over the bar (or dragging): position 0...1, nil when gone
-    private var pressed = false
+    /// The A and B of an A-B loop as fractions of the length: red lines 2 points wide, three times the bar's height.
+    var loopMarks: [Double] = [] { didSet { if loopMarks != oldValue { needsDisplay = true } } }
+    private func drawLoopMarks(barHeight h: CGFloat) {
+        guard !loopMarks.isEmpty else { return }
+        NSColor.systemRed.setFill()
+        let tall = min(bounds.height, h * 3)
+        for m in loopMarks { NSRect(x: (x(at: m) - 1).rounded(), y: bounds.midY - tall / 2, width: 2, height: tall).fill() }
+    }
+    /// ⌥-click: the bar and the waveform change places (an audio file); it doesn't seek.
+    var onOptionClick: (() -> Void)?
+    /// An audio file's loudness figures, evenly spaced over `waveLength` of them for the whole file (those not read yet draw
+    /// as a thin line): the bar is drawn as this waveform, the played part in `accent`. nil: the plain bar.
+    var wave: [Float]? { didSet { needsDisplay = true } }
+    var waveLength = 0
+    private var pressed = false, optionPress = false
     var timeText = "0:00"                     // spoken value, e.g. "1:23 of 16:10"
     var progress: Double = 0 {
-        didSet { if abs(progress - oldValue) * Double(bounds.width) >= 0.5 { needsDisplay = true } }   // redraw only on a visible move
+        didSet { if abs(progress - oldValue) * Double(bounds.width) >= (wave == nil ? 0.5 : 1.5) { needsDisplay = true } }   // redraw only on a visible move (a waveform: a bar's width)
     }
     private var hover: CGFloat?
     /// Progress runs right-to-left in RTL languages (HIG: flip progress controls).
@@ -3336,9 +3528,14 @@ final class Scrubber: NSView {
         return rtl ? 1 - f : f
     }
 
-    override func mouseDown(with e: NSEvent) { pressed = true; onBegin?(); progress = fraction(e); onMove?(progress); onHover?(progress) }
-    override func mouseDragged(with e: NSEvent) { progress = fraction(e); onMove?(progress); onHover?(progress) }
+    override func mouseDown(with e: NSEvent) {
+        optionPress = e.modifierFlags.intersection(.deviceIndependentFlagsMask) == .option && onOptionClick != nil
+        if optionPress { onOptionClick?(); return }
+        pressed = true; onBegin?(); progress = fraction(e); onMove?(progress); onHover?(progress)
+    }
+    override func mouseDragged(with e: NSEvent) { if optionPress { return }; progress = fraction(e); onMove?(progress); onHover?(progress) }
     override func mouseUp(with e: NSEvent) {
+        if optionPress { optionPress = false; return }
         pressed = false
         onEnd?()
         if !bounds.contains(convert(e.locationInWindow, from: nil)) { hover = nil; needsDisplay = true; onHover?(nil) }
@@ -3351,6 +3548,25 @@ final class Scrubber: NSView {
 
     override func draw(_ r: NSRect) {
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        if let wave, waveLength > 0 {
+            // a bar every 3 points, as tall as the loudest moment it covers; the played ones filled with the bar's colour
+            let left: CGFloat = 6, width = bounds.width - 12, n = max(1, Int(width / 3)), room = bounds.height - 4, mid = bounds.midY
+            let playedTo = Int((Double(n) * progress).rounded())
+            let rest = NSColor(white: 1, alpha: contrast ? 0.55 : 0.3)
+            for i in 0..<n {
+                let a = i * waveLength / n, b = max(a + 1, (i + 1) * waveLength / n)
+                var v: Float = -1
+                if a < wave.count { for k in a..<min(b, wave.count) { v = max(v, wave[k]) } }
+                let tall = v < 0 ? 1.5 : max(2, CGFloat(pow(Double(v), 0.6)) * room)
+                let col = rtl ? n - 1 - i : i
+                (i < playedTo ? accent : rest).setFill()
+                NSBezierPath(roundedRect: NSRect(x: left + CGFloat(col) * 3, y: mid - tall / 2, width: 2, height: tall), xRadius: 1, yRadius: 1).fill()
+            }
+            if !marks.isEmpty { NSColor(white: 0, alpha: 0.7).setFill(); for m in marks { NSRect(x: x(at: m) - 1, y: 2, width: 2, height: room).fill() } }
+            if hover != nil { accent.setFill(); NSRect(x: x(at: progress) - 1, y: 1, width: 2, height: bounds.height - 2).fill() }
+            drawLoopMarks(barHeight: bounds.height / 3)     // the waveform is the bar here: its full height
+            return
+        }
         let h: CGFloat = hover != nil ? 6 : 4
         let track = NSRect(x: 6, y: bounds.midY - h / 2, width: bounds.width - 12, height: h)
         NSColor(white: 1, alpha: contrast ? 0.5 : 0.25).setFill()
@@ -3368,6 +3584,7 @@ final class Scrubber: NSView {
             let k = NSRect(x: kx - 6, y: bounds.midY - 6, width: 12, height: 12)
             NSBezierPath(ovalIn: k).fill()
         }
+        drawLoopMarks(barHeight: h)
     }
 }
 

@@ -70,7 +70,8 @@ To build it yourself:
 - **Chapters:** MP4/MOV, Matroska and anything FFmpeg reads. Playback › Chapters lists them, ⌘→ / ⌘← move between them, and the seek bar marks each.
 - **Delays:** J / K move the sound earlier or later, G / H the subtitles, 0.1 s a press; ⇧J and ⇧G reset. Remembered per file.
 - **Screenshots:** P saves the exact frame at the video's own size as a PNG in Pictures/FFWD.
-- **Web videos:** File › Open URL… (⌘U) plays an http or https address, HLS included. With yt-dlp installed, pages such as YouTube links play too, as an HLS stream; the quality button beside the subtitles button caps the resolution.
+- **Web videos:** File › Open URL… (⌘U) plays an http or https address, HLS included. With yt-dlp installed, pages such as YouTube links play too, as an HLS stream; the quality button beside the subtitles button caps the resolution. Above 2× FFWD saves a copy in the background and switches to it; Settings › General › Web videos sets how long copies are kept and how much space they may take (a preset, or Other… for any size from 1 to 1000 GB), lists them, shows them in Finder and clears them.
+- **Save Video As… (⇧⌘S):** File › Save Video As… saves the open video where you choose. *Same as original* moves a web video's saved copy out of the cache (a file of your own is copied), with no conversion. *H.265 MP4, fast* converts with the Mac's own hardware encoder. *H.265 MP4, smallest* uses [HandBrake](https://handbrake.fr)'s command-line tool when it is installed (Settings › Add-ons installs it with Homebrew; FFWD never bundles it): x265 at quality 22, no cropping, the first sound track copied. More Options sets the quality, HandBrake's speed and a largest size (2160p, 1080p, 720p, 480p). A small window shows progress, the time left and Cancel. Both conversions keep one sound track and no subtitles.
 - **Loop and A-B loop:** Playback › Loop (⇧L) repeats the video. Playback › A-B Loop (⇧A) takes three presses: set A, set B, clear.
 - **Picture in Picture:** View › Picture in Picture (⌥P) shrinks the player above every app and Space. Hover for ✕ to return, or the touch button to lock gestures.
 - **AirPlay:** View › AirPlay… (⌥A) for files macOS plays itself, and a playlist stays on the screen. Matroska, AVI and other FFmpeg formats can't be sent; Screen Mirroring still works.
@@ -78,8 +79,10 @@ To build it yourself:
 - **Languages:** menus, Settings titles and messages in German, French, Spanish, Italian, Brazilian Portuguese, Japanese, Korean and Simplified Chinese (machine translations, not yet reviewed). Help and the recorder are English.
 - **Window size:** a new video opens at the width you last sized the player to, in its own shape (never taller than the screen).
 - **Playlists:** open or drop several files or a folder. They play in one window with a list on the left.
+- **Settings pages:** with Settings in front, ← and → move to the page before or after (a text field, a slider or a key box keeps its arrows).
 - **Default app:** Settings › General makes FFWD the app for each group of file types (MP4, MKV, AVI, MP3…), and Restore puts the old app back.
 - **Updates:** FFWD › Check for Updates…, plus an optional daily check that never runs during playback or recording. Nothing installs without asking, and every update is signature-checked.
+- **Audio files:** an audio file shows its cover, and pointing at the seek bar shows the waveform around that moment. ⌥-click the seek bar (or View › Waveform Seek Bar) to draw the bar itself as the file's waveform, filled as it plays. File › Edit Audio… (⌘E) opens it in the recorder's editor: trim, split, delete, and a Volume slider for the selection, the clip under the playhead or the whole file (+12 dB down to Off), with undo. File › Export Audio As… (⇧⌘E) saves it as M4A, MP3, Ogg (Opus) or WAV. Both work on a copy, so the file itself is never changed; more than two channels are mixed to stereo and rates above 48 kHz brought down to it.
 - **Audio recording:** File › New Audio Recording (⇧⌘N) or `ffwd://record` ([Alfred workflow](Extras/FFWD%20Recording.alfredworkflow)) records the microphone, the Mac's sound, or both. Trim, split or delete, save M4A, MP3, Ogg or WAV.
 - **Onboarding:** a seven-step tour over the player the first time FFWD opens; Help › Onboarding shows it again, with or without a video open.
 - **Opening FFWD by itself:** a blank player to drop a video or folder on, or click to choose one. A checkbox brings back the Open dialog at launch.
@@ -87,7 +90,8 @@ To build it yourself:
 - **Resume and autoplay:** every video reopens where you left it and starts playing. Settings › General turns either off: Play videos when they open, Resume where you left off. Playback › Clear Playback Cache forgets every place.
 - **File info (I):** container, codecs, resolution, frame rate, HDR, channels, bitrate, language and which decoder is playing.
 - **Colour:** SDR video matches IINA and mpv instead of macOS's lighter default.
-- **Picture (Vivid):** Settings › General › Picture, or View › Turn Vivid On/Off (⇧H). Default lets macOS show HDR10, HLG and HDR10+ with the screen's extra brightness. Vivid tone-maps them in FFWD the way IINA and mpv do (BT.2390 curve): on a normal screen mid-tones come out brighter and colours fuller; on an HDR screen highlights are fitted to the screen's peak. Vivid also shows standard video with the 2.4 curve (BT.1886): deeper shadows and richer colour. Files AVPlayer plays (rotated, embedded captions, web addresses, AirPlay) keep the Default look. Screenshots in Vivid save the Vivid look.
+- **Picture presets:** Settings › Appearance › Picture has sliders for brightness, contrast, saturation, gamma and hue that change the playing video as you move them. Moving a slider in Default or Vivid makes a preset; one made from Vivid starts with the sliders where Vivid puts standard video (Gamma −8, Saturation +3). View › Picture lists Default, Vivid and your presets, and View › Next Picture Mode (⇧H) steps through them. Web videos, AirPlay, rotated files, files with built-in captions and screenshots stay unadjusted.
+- **Picture (Vivid):** Settings › Appearance › Picture, View › Picture, or View › Next Picture Mode (⇧H). Default lets macOS show HDR10, HLG and HDR10+ with the screen's extra brightness. Vivid tone-maps them in FFWD the way IINA and mpv do (BT.2390 curve): on a normal screen mid-tones come out brighter and colours fuller; on an HDR screen highlights are fitted to the screen's peak. Vivid also shows standard video with the 2.4 curve (BT.1886): deeper shadows and richer colour. Files AVPlayer plays (rotated, embedded captions, web addresses, AirPlay) keep the Default look. Screenshots in Vivid save the Vivid look.
 - **Damaged files:** a cut-short file plays up to where its data stops, broken stretches are skipped, and unreadable files say so at once.
 - **Gestures and menus:** pinch to resize the window; once it fills the screen, pinch again to zoom into the picture (drag to look around, two-finger double tap for the whole picture). Right-click while playing pauses and opens the Playback and View commands; right-click while paused plays again. Every command is in the menu bar, and Help › FFWD Help lists the shortcuts.
 
@@ -98,6 +102,7 @@ FFWD › Settings › Add-ons installs each of these, or get them here:
 - **Browser extension** for [Firefox, Chrome and Safari](https://github.com/Mstormer/FFWD-Browser-Extension) ([releases](https://github.com/Mstormer/FFWD-Browser-Extension/releases/latest)): Open in FFWD sends the playing web video to FFWD, pauses it in the browser and carries on from the same moment. Speed keys for web video come with it. Chrome loads it unpacked until it is in the Chrome Web Store.
 - **[Alfred workflow](Extras/FFWD%20Recording.alfredworkflow)**: type `rec` to start an audio recording at once.
 - **[yt-dlp](https://github.com/yt-dlp/yt-dlp)**: lets File › Open URL play pages such as YouTube links. Settings › Add-ons installs it with Homebrew, or downloads yt-dlp's own build and checks its SHA-256.
+- **[HandBrake](https://handbrake.fr)** (its command-line tool, `HandBrakeCLI`): higher-quality H.265 conversion in File › Save Video As…, smaller than the Mac's own encoder makes, more slowly. Settings › Add-ons installs it with Homebrew (`brew install handbrake`). It is yours, not part of FFWD: FFWD only runs it.
 
 Website: [amplifyinteractions.com/ffwd](https://amplifyinteractions.com/ffwd/)
 
@@ -132,7 +137,9 @@ Zoomed in, drag or swipe with two fingers to move around the picture. **Playback
 | = / −, 0 | Subtitles larger / smaller; default size |
 | ⌘→ / ⌘← | Next / previous chapter |
 | P | Save a screenshot |
-| ⇧L, ⇧A | Loop; A-B loop (set A, set B, clear) |
+| ⇧⌘S | Save the video as… (a copy, or converted to H.265) |
+| ⌘E, ⇧⌘E | Edit an audio file; export it as M4A, MP3, Ogg or WAV |
+| ⇧L, ⇧A | Loop; A-B loop (set A, set B, clear; A and B show as red lines on the seek bar) |
 | ⌥P, ⌥A | Picture in Picture; AirPlay |
 | ⌘U | Open a web address |
 | ? | This list, in FFWD Help (every key above, one ruled row each) |

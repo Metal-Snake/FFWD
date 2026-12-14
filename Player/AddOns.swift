@@ -29,6 +29,9 @@ final class AddOnsPane: NSViewController {
             Item(name: "yt-dlp", detail: L("Lets FFWD play YouTube and other video pages by their address. Installed with Homebrew, or downloaded from yt-dlp’s own releases."),
                  appID: "", installed: { YTDLP.executable != nil }, action: L("Install…"),
                  run: { $0.installYTDLP() }),
+            Item(name: "HandBrake", detail: L("Higher-quality H.265 conversion in File › Save Video As…: smaller files than this Mac’s own encoder makes, more slowly. It starts at x265 quality 22, and More Options there changes that."),
+                 appID: "", installed: { HandBrake.executable != nil }, action: L("Install…"),
+                 run: { $0.installHandBrake() }),
             Item(name: "Alfred", detail: L("The “rec” keyword starts an FFWD audio recording at once."),
                  appID: "com.runningwithcrayons.Alfred", installed: { AlfredWorkflow.isInstalled }, action: L("Install…"),
                  run: { $0.installAlfred() }),
@@ -38,6 +41,7 @@ final class AddOnsPane: NSViewController {
         let title = NSTextField(labelWithString: L("Add-ons")); title.font = .systemFont(ofSize: 15, weight: .semibold)
         let sub = NSTextField(wrappingLabelWithString: L("Extras that bring videos and recordings to FFWD from other apps."))
         sub.textColor = .secondaryLabelColor; sub.font = .systemFont(ofSize: 12)
+        sub.preferredMaxLayoutWidth = Self.inner; note.preferredMaxLayoutWidth = Self.inner
         stack.addArrangedSubview(title); stack.setCustomSpacing(4, after: title)
         stack.addArrangedSubview(sub); stack.setCustomSpacing(16, after: sub)
         let card = NSBox(); card.boxType = .custom; card.cornerRadius = 10; card.borderWidth = 1
@@ -48,9 +52,10 @@ final class AddOnsPane: NSViewController {
             let r = row(it, i); rows.addArrangedSubview(r); r.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
         }
         card.contentView = rows
+        for v in [card, rows, title, sub, note] as [NSView] { v.setContentHuggingPriority(.required, for: .vertical) }
         stack.addArrangedSubview(card)
         card.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -48).isActive = true
-        stack.setCustomSpacing(14, after: card)
+        stack.setCustomSpacing(16, after: card)
         note.font = .systemFont(ofSize: 11); note.textColor = .secondaryLabelColor
         note.stringValue = L("The browser extension is based on Video Speed Controller (MIT License, © 2014 Ilya Grigorik) and its Firefox port. It sends only the video's address and time to FFWD on this Mac; nothing leaves your computer. Full licence texts: FFWD › About, and the extension's own settings.")
         stack.addArrangedSubview(note)
@@ -59,29 +64,38 @@ final class AddOnsPane: NSViewController {
         refresh()
     }
 
+    /// The page is `Self.width` wide inside its 24 pt margins; wrapping labels are told their width, or the page is measured far
+    /// too tall and scrolls into an empty box (owner's recording, 2026-12-13).
+    private static let inner: CGFloat = 620 - 48, buttonWidth: CGFloat = 116
     private func row(_ it: Item, _ i: Int) -> NSView {
         let icon = NSImageView()
-        if it.appID.isEmpty { icon.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil) }
-        else if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: it.appID) { icon.image = NSWorkspace.shared.icon(forFile: u.path) }
-        else { icon.image = NSImage(systemSymbolName: "puzzlepiece.extension", accessibilityDescription: nil) }
-        icon.translatesAutoresizingMaskIntoConstraints = false
-        icon.widthAnchor.constraint(equalToConstant: 32).isActive = true; icon.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        if it.appID.isEmpty {
+            icon.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 22, weight: .regular))
+            icon.contentTintColor = .secondaryLabelColor
+        } else if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: it.appID) { icon.image = NSWorkspace.shared.icon(forFile: u.path) }
+        else { icon.image = NSImage(systemSymbolName: "puzzlepiece.extension", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 22, weight: .regular)); icon.contentTintColor = .secondaryLabelColor }
         let name = NSTextField(labelWithString: it.name); name.font = .systemFont(ofSize: 13, weight: .medium)
         let detail = NSTextField(wrappingLabelWithString: it.detail); detail.font = .systemFont(ofSize: 11); detail.textColor = .secondaryLabelColor
-        let dot = NSView(); dot.wantsLayer = true; dot.layer?.cornerRadius = 3.5
+        detail.preferredMaxLayoutWidth = Self.inner - 16 - 32 - 12 - 16 - Self.buttonWidth - 16
+        let dot = NSView(); dot.wantsLayer = true; dot.layer?.cornerRadius = 4
         dot.translatesAutoresizingMaskIntoConstraints = false
-        dot.widthAnchor.constraint(equalToConstant: 7).isActive = true; dot.heightAnchor.constraint(equalToConstant: 7).isActive = true
+        dot.widthAnchor.constraint(equalToConstant: 8).isActive = true; dot.heightAnchor.constraint(equalToConstant: 8).isActive = true
         let status = NSTextField(labelWithString: ""); status.font = .systemFont(ofSize: 11)
-        let statusRow = NSStackView(views: [dot, status]); statusRow.spacing = 5; statusRow.alignment = .centerY
-        let text = NSStackView(views: [name, detail, statusRow]); text.orientation = .vertical; text.alignment = .leading; text.spacing = 3
+        let statusRow = NSStackView(views: [dot, status]); statusRow.spacing = 6; statusRow.alignment = .centerY
+        let text = NSStackView(views: [name, detail, statusRow]); text.orientation = .vertical; text.alignment = .leading; text.spacing = 4
         let b = NSButton(title: it.action, target: self, action: #selector(act(_:))); b.tag = i; b.bezelStyle = .rounded; b.controlSize = .regular
-        b.setContentHuggingPriority(.required, for: .horizontal)
-        let spring = NSView(); spring.setContentHuggingPriority(.init(1), for: .horizontal)   // pushes every button to the right edge
-        spring.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-        let h = NSStackView(views: [icon, text, spring, b]); h.spacing = 12; h.alignment = .centerY
-        h.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
-        text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        text.setContentHuggingPriority(.init(1), for: .horizontal)      // the text takes the room, so every button sits at the right edge
+        // laid out by hand: a stack view's own insets left the text touching the separators, and every button its own width
+        let h = NSView()
+        for v in [icon, text, b] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; h.addSubview(v) }
+        for v in [name, detail, status] { v.setContentHuggingPriority(.required, for: .vertical); v.setContentCompressionResistancePriority(.required, for: .vertical) }
+        NSLayoutConstraint.activate([
+            icon.widthAnchor.constraint(equalToConstant: 32), icon.heightAnchor.constraint(equalToConstant: 32),
+            icon.leadingAnchor.constraint(equalTo: h.leadingAnchor, constant: 16), icon.centerYAnchor.constraint(equalTo: h.centerYAnchor),
+            text.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 12),
+            text.topAnchor.constraint(equalTo: h.topAnchor, constant: 12), text.bottomAnchor.constraint(equalTo: h.bottomAnchor, constant: -12),
+            text.trailingAnchor.constraint(lessThanOrEqualTo: b.leadingAnchor, constant: -16),
+            b.widthAnchor.constraint(equalToConstant: Self.buttonWidth),
+            b.trailingAnchor.constraint(equalTo: h.trailingAnchor, constant: -16), b.centerYAnchor.constraint(equalTo: h.centerYAnchor)])
         statusLabels.append(status); dots.append(dot); buttons.append(b)
         return h
     }
@@ -95,7 +109,8 @@ final class AddOnsPane: NSViewController {
             statusLabels[i].textColor = on ? .secondaryLabelColor : .tertiaryLabelColor
             dots[i].layer?.backgroundColor = (on ? NSColor.systemGreen : NSColor.tertiaryLabelColor).cgColor
             buttons[i].isEnabled = appThere
-            if it.appID.isEmpty { buttons[i].title = on ? L("Update…") : L("Install…") }
+            // what the button does now: a set-up add-on offers the same step again under a name that says so
+            buttons[i].title = it.appID.isEmpty ? (on ? L("Update…") : L("Install…")) : !on ? it.action : it.name == "Alfred" ? L("Reinstall…") : L("Set Up Again…")
         }
     }
 
@@ -113,13 +128,31 @@ final class AddOnsPane: NSViewController {
         a.beginSheetModal(for: view.window!) { r in if r == .alertFirstButtonReturn { browser.open() } }
     }
 
+    /// HandBrake's command-line tool is the user's own (never bundled: its x265 encoder is GPL). Homebrew installs or updates it
+    /// in a Terminal window the user can watch; without Homebrew, HandBrake's own download page (its command-line version).
+    private func installHandBrake() {
+        guard let brew = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+            let a = NSAlert(); a.messageText = L("HandBrake installs with Homebrew")
+            a.informativeText = L("This Mac has no Homebrew. HandBrake’s site has the command-line version to download; put HandBrakeCLI in /usr/local/bin and FFWD finds it.")
+            a.addButton(withTitle: L("Open HandBrake’s Downloads")); a.addButton(withTitle: L("Cancel"))
+            a.beginSheetModal(for: view.window!) { r in if r == .alertFirstButtonReturn { NSWorkspace.shared.open(URL(string: "https://handbrake.fr/downloads2.php")!) } }
+            return
+        }
+        let cmd = HandBrake.executable == nil ? "install" : "upgrade"
+        let script = FileManager.default.temporaryDirectory.appendingPathComponent("ffwd-handbrake.command")
+        try? "#!/bin/zsh\n\(brew) \(cmd) handbrake\necho\necho 'Done. You can close this window.'\n".write(to: script, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+        NSWorkspace.shared.open(script)       // Terminal runs it where the user can see it
+        for d in [10.0, 30, 60, 120, 300] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in self?.refresh() } }
+    }
+
     /// yt-dlp is the user's own (never bundled): Homebrew installs it in a Terminal window the user can watch.
     private func installYTDLP() {
         let a = NSAlert()
         guard let brew = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].first(where: { FileManager.default.isExecutableFile(atPath: $0) }),
               YTDLP.executable != YTDLP.downloaded.path else {
             // No Homebrew (or it was downloaded before): yt-dlp's own macOS build, checked against its published SHA-256
-            let b = buttons.first { $0.title == L("Install…") || $0.title == L("Update…") }
+            let b = items.firstIndex { $0.name == "yt-dlp" }.map { buttons[$0] }
             b?.isEnabled = false; b?.title = L("Downloading…")
             Task { @MainActor [weak self] in
                 do { try await YTDLP.download(); self?.refresh() } catch {

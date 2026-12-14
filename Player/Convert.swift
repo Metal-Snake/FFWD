@@ -1,0 +1,404 @@
+import AppKit
+import AVFoundation
+import VideoToolbox
+
+/// HandBrake's command-line tool, the user's own (never bundled: x265 is GPL): found at the Homebrew paths, as yt-dlp is.
+/// File › Save Video As… offers it for H.265 files smaller than the Mac's own encoder makes at the same quality.
+enum HandBrake {
+    /// A harness points this at a stand-in.
+    static var executableOverride: String?
+    static var executable: String? {
+        if let o = executableOverride { return FileManager.default.isExecutableFile(atPath: o) ? o : nil }
+        return ["/opt/homebrew/bin/HandBrakeCLI", "/usr/local/bin/HandBrakeCLI", NSHomeDirectory() + "/.local/bin/HandBrakeCLI"].first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+    static let presets = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"]
+    /// The owner's own workflow (2026-12-13), which is the default: x265 at constant quality 22, no cropping, the first sound
+    /// track copied as it is, MP4. A speed other than x265's own (medium) and a largest height are added only when chosen.
+    static func arguments(from src: URL, to out: URL, quality: Double, preset: String, maxHeight: Int) -> [String] {
+        var a = ["-i", src.path, "-o", out.path, "-f", "av_mp4", "--crop", "0:0:0:0", "-e", "x265", "-q", String(format: "%g", quality), "-a", "1", "-E", "copy"]
+        if preset != "medium", presets.contains(preset) { a += ["--encoder-preset", preset] }
+        if maxHeight > 0 { a += ["--maxHeight", "\(maxHeight)"] }
+        return a
+    }
+    /// "Encoding: task 1 of 1, 12.34 % (…": the share done, 0…1.
+    static func progress(in line: String) -> Double? {
+        guard let r = line.range(of: #"([0-9]+(\.[0-9]+)?) %"#, options: .regularExpression) else { return nil }
+        return Double(line[r].dropLast(2)).map { min(1, max(0, $0 / 100)) }
+    }
+}
+
+/// What Save Video As… makes, remembered between saves.
+enum ConvertPrefs {
+    enum Kind: Int { case original, fast, handBrake }
+    private static let ud = UserDefaults.standard
+    static var kind: Kind {
+        get { Kind(rawValue: ud.integer(forKey: "saveVideoFormat")) ?? .original }
+        set { ud.set(newValue.rawValue, forKey: "saveVideoFormat") }
+    }
+    /// x265 constant quality: 0…51, lower is better and larger; 22 as in the owner's workflow.
+    static var handBrakeQuality: Double {
+        get { (ud.object(forKey: "saveVideoHandBrakeQuality") as? Double).map { min(51, max(0, $0)) } ?? 22 }
+        set { ud.set(min(51, max(0, newValue)), forKey: "saveVideoHandBrakeQuality") }
+    }
+    static var handBrakePreset: String {
+        get { ud.string(forKey: "saveVideoHandBrakePreset").flatMap { HandBrake.presets.contains($0) ? $0 : nil } ?? "medium" }
+        set { ud.set(newValue, forKey: "saveVideoHandBrakePreset") }
+    }
+    /// The Mac's encoder: 1…100, higher is better and larger.
+    static var fastQuality: Int {
+        get { (ud.object(forKey: "saveVideoFastQuality") as? Int).map { min(100, max(1, $0)) } ?? 68 }
+        set { ud.set(min(100, max(1, newValue)), forKey: "saveVideoFastQuality") }
+    }
+    /// 0 = the video's own size.
+    static let heights = [0, 2160, 1080, 720, 480]
+    static var maxHeight: Int {
+        get { let h = ud.integer(forKey: "saveVideoMaxHeight"); return heights.contains(h) ? h : 0 }
+        set { ud.set(newValue, forKey: "saveVideoMaxHeight") }
+    }
+}
+
+/// One conversion: written beside the destination under a hidden name and renamed when whole, so a failed or cancelled one
+/// never leaves a half file under the chosen name.
+final class ConvertJob {
+    struct Options { var kind: ConvertPrefs.Kind; var handBrakeQuality: Double; var handBrakePreset: String; var fastQuality: Int; var maxHeight: Int
+        static var saved: Options { Options(kind: ConvertPrefs.kind, handBrakeQuality: ConvertPrefs.handBrakeQuality, handBrakePreset: ConvertPrefs.handBrakePreset, fastQuality: ConvertPrefs.fastQuality, maxHeight: ConvertPrefs.maxHeight) }
+    }
+    enum Failure: LocalizedError {
+        case noHandBrake, handBrake(Int32, String), noVideo, cancelled, writer(String)
+        var errorDescription: String? {
+            switch self {
+            case .noHandBrake: return L("HandBrake isn't installed. Settings › Add-ons can install it.")
+            case .handBrake(let code, let tail): return String(format: L("HandBrake stopped with an error (%d)."), code) + (tail.isEmpty ? "" : "\n\n" + tail)
+            case .noVideo: return L("This file has no video the Mac's own encoder can read. HandBrake can convert it.")
+            case .cancelled: return L("Cancelled")
+            case .writer(let s): return s
+            }
+        }
+    }
+    let source: URL, destination: URL, options: Options
+    private let temp: URL
+    private let lock = NSLock()                          // guards the three below: Cancel comes from the main thread mid-start
+    private var stop = false, process: Process?, reader: AVAssetReader?
+    private static let running = Locked([ConvertJob]())
+
+    init(source: URL, destination: URL, options: Options) {
+        self.source = source; self.destination = destination; self.options = options
+        temp = destination.deletingLastPathComponent().appendingPathComponent(".ffwd-\(UUID().uuidString).mp4")
+    }
+    /// Stops every conversion (FFWD is quitting): no encoder is left running, no half file is left behind.
+    static func cancelAll() { running.value.forEach { $0.cancel() } }
+    static var anyRunning: Bool { !running.value.isEmpty }
+
+    func cancel() {
+        let (p, r) = lock.withLock { stop = true; return (process, reader) }
+        if let p, p.isRunning { p.terminate() }
+        r?.cancelReading()
+    }
+    private var cancelled: Bool { lock.withLock { stop } }
+
+    /// `progress` (0…1) and `done` come on the main thread.
+    func start(progress: @escaping (Double) -> Void, done: @escaping (Error?) -> Void) {
+        var all = Self.running.value; all.append(self); Self.running.value = all
+        Task.detached(priority: .userInitiated) { [self] in
+            var failure: Error?
+            do {
+                if options.kind == .handBrake { try await runHandBrake { p in DispatchQueue.main.async { progress(p) } } }
+                else { try await runFast { p in DispatchQueue.main.async { progress(p) } } }
+                if cancelled { throw Failure.cancelled }
+                let fm = FileManager.default
+                if fm.fileExists(atPath: destination.path) { _ = try fm.replaceItemAt(destination, withItemAt: temp) } else { try fm.moveItem(at: temp, to: destination) }
+            } catch { failure = cancelled ? Failure.cancelled : error }
+            try? FileManager.default.removeItem(at: temp)
+            var left = Self.running.value; left.removeAll { $0 === self }; Self.running.value = left
+            let f = failure
+            await MainActor.run { done(f) }
+        }
+    }
+
+    // MARK: HandBrake
+
+    private func runHandBrake(_ progress: @escaping (Double) -> Void) async throws {
+        guard let exe = HandBrake.executable else { throw Failure.noHandBrake }
+        let p = Process(); p.executableURL = URL(fileURLWithPath: exe)
+        p.arguments = HandBrake.arguments(from: source, to: temp, quality: options.handBrakeQuality, preset: options.handBrakePreset, maxHeight: options.maxHeight)
+        let out = Pipe(), err = Pipe(); p.standardOutput = out; p.standardError = err; p.standardInput = FileHandle.nullDevice
+        let tail = Locked("")
+        out.fileHandleForReading.readabilityHandler = { h in
+            let d = h.availableData
+            guard !d.isEmpty, let s = String(data: d, encoding: .utf8) else { return }
+            if let last = s.split(whereSeparator: { $0 == "\r" || $0 == "\n" }).last, let v = HandBrake.progress(in: String(last)) { progress(v) }
+        }
+        // HandBrake's log goes to stderr: it must be read or the pipe fills and the encoder waits; the end of it explains a failure
+        err.fileHandleForReading.readabilityHandler = { h in
+            let d = h.availableData
+            guard !d.isEmpty, let s = String(data: d, encoding: .utf8) else { return }
+            tail.value = String((tail.value + s).suffix(600))
+        }
+        let code: Int32 = try await withCheckedThrowingContinuation { cont in
+            p.terminationHandler = { cont.resume(returning: $0.terminationStatus) }
+            do { try p.run() } catch { cont.resume(throwing: error); return }
+            if self.lock.withLock({ self.process = p; return self.stop }) { p.terminate() }
+        }
+        out.fileHandleForReading.readabilityHandler = nil; err.fileHandleForReading.readabilityHandler = nil
+        if cancelled { throw Failure.cancelled }
+        guard code == 0, FileManager.default.fileExists(atPath: temp.path) else { throw Failure.handBrake(code, tail.value.split(separator: "\n").suffix(4).joined(separator: "\n")) }
+        progress(1)
+    }
+
+    // MARK: the Mac's own encoder
+
+    /// H.265 through VideoToolbox's hardware encoder at a constant quality; the first sound track is copied when it is AAC,
+    /// else made AAC. HDR video stays 10-bit with its colour tags.
+    private func runFast(_ progress: @escaping (Double) -> Void) async throws {
+        let asset = AVURLAsset(url: source)
+        guard let vt = (try? await asset.loadTracks(withMediaType: .video))?.first else { throw Failure.noVideo }   // AVFoundation's own error here says nothing useful
+        let natural = try await vt.load(.naturalSize), tf = try await vt.load(.preferredTransform), total = try await asset.load(.duration).seconds
+        let fd = try await vt.load(.formatDescriptions).first
+        guard natural.width >= 2, natural.height >= 2 else { throw Failure.noVideo }
+        // the height as shown (a turned phone video's width): the limit is on that
+        let shown = natural.applying(tf), shownH = abs(shown.height)
+        let scale = options.maxHeight > 0 && shownH > CGFloat(options.maxHeight) ? CGFloat(options.maxHeight) / shownH : 1
+        let w = max(2, Int((natural.width * scale / 2).rounded()) * 2), h = max(2, Int((natural.height * scale / 2).rounded()) * 2)
+        func ext(_ k: CFString) -> String? { fd.flatMap { CMFormatDescriptionGetExtension($0, extensionKey: k) as? String } }
+        let transfer = ext(kCMFormatDescriptionExtension_TransferFunction), primaries = ext(kCMFormatDescriptionExtension_ColorPrimaries), matrix = ext(kCMFormatDescriptionExtension_YCbCrMatrix)
+        let depth = fd.flatMap { CMFormatDescriptionGetExtension($0, extensionKey: kCMFormatDescriptionExtension_BitsPerComponent) as? Int } ?? 8
+        let hdr = transfer == (kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String) || transfer == (kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String)
+        let ten = hdr || depth > 8
+
+        let reader = try AVAssetReader(asset: asset)
+        let vout = AVAssetReaderTrackOutput(track: vt, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String:
+            ten ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
+        vout.alwaysCopiesSampleData = false
+        guard reader.canAdd(vout) else { throw Failure.noVideo }
+        reader.add(vout)
+        let writer = try AVAssetWriter(outputURL: temp, fileType: .mp4)
+        writer.shouldOptimizeForNetworkUse = true
+        var comp: [String: Any] = [AVVideoQualityKey: Double(options.fastQuality) / 100]
+        if ten { comp[AVVideoProfileLevelKey] = kVTProfileLevel_HEVC_Main10_AutoLevel as String }
+        var vs: [String: Any] = [AVVideoCodecKey: AVVideoCodecType.hevc, AVVideoWidthKey: w, AVVideoHeightKey: h, AVVideoCompressionPropertiesKey: comp]
+        if let primaries, let transfer, let matrix {
+            vs[AVVideoColorPropertiesKey] = [AVVideoColorPrimariesKey: primaries, AVVideoTransferFunctionKey: transfer, AVVideoYCbCrMatrixKey: matrix]
+        }
+        guard writer.canApply(outputSettings: vs, forMediaType: .video) else { throw Failure.writer(L("This Mac's encoder can't make H.265 from this video.")) }
+        let vin = AVAssetWriterInput(mediaType: .video, outputSettings: vs)
+        vin.transform = tf; vin.expectsMediaDataInRealTime = false
+        writer.add(vin)
+
+        var pairs: [(AVAssetReaderOutput, AVAssetWriterInput, Bool)] = [(vout, vin, true)]
+        if let at = try await asset.loadTracks(withMediaType: .audio).first, let afd = try await at.load(.formatDescriptions).first,
+           let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(afd)?.pointee {
+            let copy = asbd.mFormatID == kAudioFormatMPEG4AAC
+            let aout = AVAssetReaderTrackOutput(track: at, outputSettings: copy ? nil : [AVFormatIDKey: kAudioFormatLinearPCM])
+            aout.alwaysCopiesSampleData = false
+            let ch = min(2, max(1, Int(asbd.mChannelsPerFrame))), rate = asbd.mSampleRate >= 44100 && asbd.mSampleRate <= 48000 ? asbd.mSampleRate : 48000
+            let settings: [String: Any]? = copy ? nil : [AVFormatIDKey: kAudioFormatMPEG4AAC, AVNumberOfChannelsKey: ch, AVSampleRateKey: rate, AVEncoderBitRateKey: ch == 1 ? 96_000 : 160_000]
+            let ain = AVAssetWriterInput(mediaType: .audio, outputSettings: settings, sourceFormatHint: copy ? afd : nil)
+            ain.expectsMediaDataInRealTime = false
+            if reader.canAdd(aout), writer.canAdd(ain) { reader.add(aout); writer.add(ain); pairs.append((aout, ain, false)) }
+        }
+        if lock.withLock({ self.reader = reader; return stop }) { throw Failure.cancelled }
+        guard reader.startReading() else { throw reader.error ?? Failure.noVideo }
+        guard writer.startWriting() else { throw writer.error ?? Failure.writer(L("Couldn't start writing the file.")) }
+        writer.startSession(atSourceTime: .zero)
+
+        await withTaskGroup(of: Void.self) { group in
+            for (i, (output, input, isVideo)) in pairs.enumerated() {
+                group.addTask { [self] in
+                    await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                        var finished = false
+                        input.requestMediaDataWhenReady(on: DispatchQueue(label: "ffwd.convert.\(i)")) {
+                            while input.isReadyForMoreMediaData, !finished {
+                                if !self.cancelled, reader.status == .reading, let b = output.copyNextSampleBuffer() {
+                                    if !input.append(b) { reader.cancelReading() }
+                                    else if isVideo, total > 0 { progress(min(0.99, max(0, CMSampleBufferGetPresentationTimeStamp(b).seconds / total))) }
+                                } else { finished = true; input.markAsFinished(); cont.resume() }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if cancelled { writer.cancelWriting(); throw Failure.cancelled }
+        if reader.status == .failed || writer.status == .failed {
+            let e = writer.error ?? reader.error; writer.cancelWriting()
+            throw e ?? Failure.writer(L("The conversion stopped part way."))
+        }
+        await writer.finishWriting()
+        if writer.status != .completed { throw writer.error ?? Failure.writer(L("The file couldn't be finished.")) }
+        progress(1)
+    }
+}
+
+/// The small window a conversion shows while it runs: the file's name, a bar, Cancel; then where it went.
+final class ConvertWindowController: NSWindowController, NSWindowDelegate {
+    private static var open = Set<ConvertWindowController>()
+    private let job: ConvertJob
+    private let bar = NSProgressIndicator(), status = NSTextField(labelWithString: ""), button = NSButton()
+    private var finished = false
+    /// Called once, on the main thread, with nil when the file is in place.
+    var onDone: ((Error?) -> Void)?
+
+    init(job: ConvertJob) {
+        self.job = job
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 96), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        w.title = L("Converting"); w.isReleasedWhenClosed = false
+        super.init(window: w)
+        w.delegate = self
+        let name = NSTextField(labelWithString: job.destination.lastPathComponent); name.lineBreakMode = .byTruncatingMiddle; name.font = .systemFont(ofSize: 13, weight: .medium)
+        bar.isIndeterminate = true; bar.minValue = 0; bar.maxValue = 1; bar.style = .bar; bar.startAnimation(nil)
+        status.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular); status.textColor = .secondaryLabelColor
+        status.stringValue = job.options.kind == .handBrake ? L("Starting HandBrake…") : L("Starting…")
+        button.title = L("Cancel"); button.bezelStyle = .rounded; button.target = self; button.action = #selector(pressed)
+        let foot = NSStackView(views: [status, NSView(), button]); foot.spacing = 8
+        let stack = NSStackView(views: [name, bar, foot]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 8
+        stack.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 16, right: 20)
+        for v in [name, bar, foot] as [NSView] { v.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true }
+        w.contentView = stack
+        w.setContentSize(NSSize(width: 380, height: stack.fittingSize.height))
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func run() {
+        Self.open.insert(self)
+        window?.center(); showWindow(nil)
+        let began = Date()
+        job.start(progress: { [weak self] p in
+            guard let self, !self.finished else { return }
+            if p > 0, self.bar.isIndeterminate { self.bar.stopAnimation(nil); self.bar.isIndeterminate = false }
+            self.bar.doubleValue = p
+            let spent = Date().timeIntervalSince(began)
+            // a time left only once it means something: a twentieth done and ten seconds in
+            let left = p > 0.05 && spent > 10 ? String(format: L(", about %@ left"), Self.span(spent / p * (1 - p))) : ""
+            self.status.stringValue = String(format: "%d%%", Int(p * 100)) + left
+        }, done: { [weak self] error in
+            guard let self else { return }
+            self.finished = true
+            self.bar.stopAnimation(nil); self.bar.isIndeterminate = false
+            if let error {
+                let cancelled = (error as? ConvertJob.Failure).map { if case .cancelled = $0 { return true } else { return false } } ?? false
+                if cancelled { self.close() } else {
+                    self.window?.title = L("Couldn't Convert"); self.status.stringValue = L("Nothing was saved"); self.button.title = L("Close")
+                    let a = NSAlert(); a.messageText = L("Couldn't convert the video"); a.informativeText = error.localizedDescription
+                    if let w = self.window { a.beginSheetModal(for: w, completionHandler: nil) }
+                }
+            } else {
+                self.bar.doubleValue = 1
+                let size = (try? self.job.destination.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? ""
+                self.window?.title = L("Converted"); self.status.stringValue = String(format: L("Done in %@"), Self.span(Date().timeIntervalSince(began))) + (size.isEmpty ? "" : ", " + size)
+                self.button.title = L("Show in Finder")
+            }
+            self.onDone?(error); self.onDone = nil
+        })
+    }
+    static func span(_ s: Double) -> String {
+        let t = Int(s.rounded()); return t >= 3600 ? String(format: "%d:%02d:%02d", t / 3600, t % 3600 / 60, t % 60) : String(format: "%d:%02d", t / 60, t % 60)
+    }
+    @objc private func pressed() {
+        if !finished { job.cancel(); button.isEnabled = false; status.stringValue = L("Cancelling…") }
+        else if button.title == L("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([job.destination]); close() }
+        else { close() }
+    }
+    /// Closing the window while it runs stops the conversion (the window is all there is to show it).
+    func windowWillClose(_ n: Notification) { if !finished { job.cancel() }; Self.open.remove(self) }
+}
+
+/// The strip under the Save panel's name field: what to make, and (More Options) how.
+final class SaveFormatView: NSView {
+    private let format = NSPopUpButton(), more = NSButton(), options = NSStackView()
+    private let qualityLabel = NSTextField(labelWithString: ""), quality = NSTextField(), stepper = NSStepper(), speed = NSPopUpButton(), speedLabel = NSTextField(labelWithString: ""), size = NSPopUpButton()
+    private let hint = NSTextField(labelWithString: "")
+    /// The format changed: the panel sets the name's extension.
+    var onKind: ((ConvertPrefs.Kind) -> Void)?
+    /// Whether the Mac's own encoder can read this video (MP4, MOV and the like), and the video's own extension.
+    var fastPossible = true { didSet { rebuild() } }
+    var sourceExtension = "mp4" { didSet { rebuild() } }
+    /// A sound-only file has nothing to make H.265 from: it is saved as it is (other sound formats: Export Audio As…).
+    var hasPicture = true { didSet { if hasPicture != oldValue { rebuild() } } }
+
+    init() {
+        super.init(frame: NSRect(x: 0, y: 0, width: 520, height: 92))
+        format.target = self; format.action = #selector(changed)
+        // a plain push button (owner 2026-12-13: the small disclosure triangle with a grey label did not read as a control)
+        more.bezelStyle = .rounded; more.target = self; more.action = #selector(toggleMore)
+        open = UserDefaults.standard.bool(forKey: "saveVideoMoreOptions")
+        quality.alignment = .right; quality.target = self; quality.action = #selector(typed); quality.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        stepper.target = self; stepper.action = #selector(stepped); stepper.valueWraps = false
+        speed.addItems(withTitles: HandBrake.presets.map { $0 == "medium" ? L("medium (HandBrake's own)") : $0 }); speed.target = self; speed.action = #selector(changed)
+        speedLabel.stringValue = L("Speed:")
+        size.addItems(withTitles: ConvertPrefs.heights.map { $0 == 0 ? L("Same size") : String(format: L("Up to %dp"), $0) }); size.target = self; size.action = #selector(changed)
+        for c in [speed, size] { c.controlSize = .small; c.font = .systemFont(ofSize: 11) }
+        for l in [qualityLabel, speedLabel] { l.font = .systemFont(ofSize: 11) }
+        quality.controlSize = .small; quality.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular); stepper.controlSize = .small
+        options.setViews([qualityLabel, quality, stepper, speedLabel, speed, size], in: .leading); options.spacing = 6
+        options.setCustomSpacing(2, after: quality); options.setCustomSpacing(14, after: stepper); options.setCustomSpacing(14, after: speed)
+        hint.font = .systemFont(ofSize: 11); hint.textColor = .secondaryLabelColor; hint.lineBreakMode = .byTruncatingTail
+        let top = NSStackView(views: [NSTextField(labelWithString: L("Format:")), format, more]); top.spacing = 8; top.setCustomSpacing(12, after: format)
+        let stack = NSStackView(views: [top, options, hint]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20), stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -20),
+                                     stack.topAnchor.constraint(equalTo: topAnchor, constant: 8)])
+        rebuild()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private(set) var kind = ConvertPrefs.Kind.original
+    /// The options row is showing.
+    private var open = false
+    /// The choices as they stand (also saved for the next time).
+    var chosen: ConvertJob.Options { commit(); return .saved }
+
+    /// The menu for this video and this Mac: a choice that can't work is listed greyed with the reason.
+    func rebuild() {
+        let hb = HandBrake.executable != nil
+        format.removeAllItems(); format.autoenablesItems = false
+        format.addItem(withTitle: String(format: L("Same as original (.%@, no conversion)"), sourceExtension)); format.lastItem?.tag = ConvertPrefs.Kind.original.rawValue
+        guard hasPicture else { kind = .original; format.selectItem(at: 0); show(); return }
+        format.addItem(withTitle: fastPossible ? L("H.265 MP4, fast (this Mac's encoder)") : L("H.265 MP4, fast (not for this kind of file)"))
+        format.lastItem?.tag = ConvertPrefs.Kind.fast.rawValue; format.lastItem?.isEnabled = fastPossible
+        format.addItem(withTitle: hb ? L("H.265 MP4, smallest (HandBrake)") : L("H.265 MP4, smallest (HandBrake: install in Settings › Add-ons)"))
+        format.lastItem?.tag = ConvertPrefs.Kind.handBrake.rawValue; format.lastItem?.isEnabled = hb
+        var k = ConvertPrefs.kind
+        if (k == .handBrake && !hb) || (k == .fast && !fastPossible) { k = .original }
+        kind = k; format.selectItem(withTag: k.rawValue)
+        speed.selectItem(at: HandBrake.presets.firstIndex(of: ConvertPrefs.handBrakePreset) ?? 5)
+        size.selectItem(at: ConvertPrefs.heights.firstIndex(of: ConvertPrefs.maxHeight) ?? 0)
+        show()
+    }
+    private func show() {
+        let on = open && kind != .original
+        more.isEnabled = kind != .original; more.title = on ? L("Fewer Options") : L("More Options")
+        options.isHidden = !on
+        speed.isHidden = kind != .handBrake; speedLabel.isHidden = kind != .handBrake
+        if kind == .handBrake {
+            qualityLabel.stringValue = L("Quality (0–51, lower is better):"); stepper.minValue = 0; stepper.maxValue = 51; stepper.increment = 1
+            stepper.doubleValue = ConvertPrefs.handBrakeQuality; quality.stringValue = String(format: "%g", ConvertPrefs.handBrakeQuality)
+        } else {
+            qualityLabel.stringValue = L("Quality (1–100, higher is better):"); stepper.minValue = 1; stepper.maxValue = 100; stepper.increment = 1
+            stepper.doubleValue = Double(ConvertPrefs.fastQuality); quality.stringValue = "\(ConvertPrefs.fastQuality)"
+        }
+        switch kind {
+        case .original: hint.stringValue = L("The file as it is: nothing is converted")
+        case .fast: hint.stringValue = L("Quick, on the graphics chip; a larger file than HandBrake makes at the same quality")
+        case .handBrake: hint.stringValue = L("x265: slower, the smallest file for the quality; the first sound track is copied")
+        }
+    }
+    private func commit() {
+        ConvertPrefs.kind = kind
+        let v = Double(quality.stringValue.replacingOccurrences(of: ",", with: "."))
+        if kind == .handBrake { if let v { ConvertPrefs.handBrakeQuality = v } } else if kind == .fast { if let v { ConvertPrefs.fastQuality = Int(v.rounded()) } }
+        if speed.indexOfSelectedItem >= 0 { ConvertPrefs.handBrakePreset = HandBrake.presets[speed.indexOfSelectedItem] }
+        if size.indexOfSelectedItem >= 0 { ConvertPrefs.maxHeight = ConvertPrefs.heights[size.indexOfSelectedItem] }
+    }
+    @objc private func changed() {
+        commit()                                                    // the figure typed for the format being left
+        let k = ConvertPrefs.Kind(rawValue: format.selectedTag()) ?? .original
+        if k != kind { kind = k; ConvertPrefs.kind = k; onKind?(k) }
+        show()
+    }
+    @objc private func typed() { commit(); show() }
+    @objc private func stepped() { quality.stringValue = String(format: "%g", stepper.doubleValue); commit() }
+    @objc private func toggleMore() { open.toggle(); UserDefaults.standard.set(open, forKey: "saveVideoMoreOptions"); show() }
+    /// A test's way in.
+    func choose(_ k: ConvertPrefs.Kind) { format.selectItem(withTag: k.rawValue); changed() }
+}
