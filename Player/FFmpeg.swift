@@ -122,14 +122,21 @@ final class FFAudio: AudioSource {
     private var layout: AVChannelLayout             // the output's speakers (the first frame's), for frames that differ
     private var nextTime = 0.0
     private var skipBefore = -Double.infinity      // after a reset: audio before the target is dropped, not played early
+    /// Decoder delay the packets' times don't include (Opus pre-skip and AAC priming from Matroska): taken off
+    /// every time, so the first samples fall before 0 and are trimmed like a seek's.
+    var delay = 0.0
     /// Where the decoded sound stopped, once the decoder has put out its last frame (truncated files end
     /// before their stated length).
     let soundEnd = Locked(Double.infinity)
 
-    convenience init?(codec id: AVCodecID, extradata: Data?, sampleRate: Int, channels ch: Int, feed: PacketFeed) {
+    convenience init?(codec id: AVCodecID, extradata: Data?, sampleRate: Int, channels ch: Int,
+                      blockAlign: Int = 0, bitRate: Int = 0, bitsPerSample: Int = 0, feed: PacketFeed) {
         guard let codec = avcodec_find_decoder(id) else { return nil }
         self.init(codec: codec, feed: feed) { c in
             c.pointee.sample_rate = Int32(clamping: sampleRate)
+            c.pointee.block_align = Int32(clamping: blockAlign)       // ADPCM and WMA need these from the file's WAVEFORMATEX
+            c.pointee.bit_rate = Int64(bitRate)
+            c.pointee.bits_per_coded_sample = Int32(clamping: bitsPerSample)
             av_channel_layout_default(&c.pointee.ch_layout, Int32(clamping: ch))
             if let e = extradata, !e.isEmpty, e.count <= 16 << 20, let p = av_mallocz(e.count + Int(AV_INPUT_BUFFER_PADDING_SIZE)) {     // cap: CodecPrivate comes from the file, and Int32() below traps past 2 GB
                 e.copyBytes(to: p.assumingMemoryBound(to: UInt8.self), count: e.count)
@@ -221,7 +228,7 @@ final class FFAudio: AudioSource {
         let sameRate = frameRate == Int(rate)
         let total = sameRate ? n0 : Int((Double(n0) * Double(rate) / Double(frameRate)).rounded())
         guard total > 0 else { return nil }
-        var t = ffSeconds(fr.pointee.best_effort_timestamp, feed.timeBase) ?? nextTime
+        var t = ffSeconds(fr.pointee.best_effort_timestamp, feed.timeBase).map { $0 - delay } ?? nextTime
         nextTime = t + Double(total) / Double(rate)
         // the demuxer can only land on a packet boundary (or, without an audio index, well before): trim to the target
         var from = 0
@@ -355,8 +362,35 @@ extension MKVCodecs {
         case "A_MLP": return AV_CODEC_ID_MLP
         case "A_VORBIS": return AV_CODEC_ID_VORBIS
         case "A_ALAC": return AV_CODEC_ID_ALAC
+        case "A_OPUS": return AV_CODEC_ID_OPUS            // surround Opus (the system's decoder is silent on it)
+        case let id where id.hasPrefix("A_AAC"): return AV_CODEC_ID_AAC   // HE-AAC v2 (see aacNeedsFFmpeg)
+        case "A_MS/ACM": return acm(t)?.id
         default: return nil
         }
+    }
+
+    /// A_MS/ACM: CodecPrivate is a WAVEFORMATEX (WMA, MS ADPCM, PCM… in a Windows-style track).
+    static func acm(_ t: MKVFile.Track) -> (id: AVCodecID, extra: Data?, blockAlign: Int, bitRate: Int, bits: Int)? {
+        guard let c = t.codecPrivate, c.count >= 16 else { return nil }
+        let b = [UInt8](c.prefix(18))
+        func u16(_ i: Int) -> Int { Int(b[i]) | Int(b[i + 1]) << 8 }
+        let tag = u16(0), block = u16(12), bits = u16(14)
+        let rate = (Int(b[8]) | Int(b[9]) << 8 | Int(b[10]) << 16 | Int(b[11]) << 24) * 8
+        var extra: Data? = nil
+        if b.count >= 18 {
+            let n = min(u16(16), c.count - 18)
+            if n > 0 { extra = c.subdata(in: c.startIndex + 18 ..< c.startIndex + 18 + n) }
+        }
+        let id: AVCodecID
+        switch tag {
+        case 1: id = [8: AV_CODEC_ID_PCM_U8, 16: AV_CODEC_ID_PCM_S16LE, 24: AV_CODEC_ID_PCM_S24LE, 32: AV_CODEC_ID_PCM_S32LE][bits] ?? AV_CODEC_ID_NONE
+        case 3: id = bits == 64 ? AV_CODEC_ID_PCM_F64LE : AV_CODEC_ID_PCM_F32LE
+        default:
+            let tables: [OpaquePointer?] = [avformat_get_riff_audio_tags()]   // AVCodecTag is opaque in Swift
+            id = av_codec_get_id(tables, UInt32(tag))
+        }
+        guard id != AV_CODEC_ID_NONE, avcodec_find_decoder(id) != nil else { return nil }
+        return (id, extra, block, rate, bits)
     }
 
     /// Video the native player can take (hardware or VideoToolbox decoders); anything else goes to FFmpeg.
@@ -380,12 +414,19 @@ extension MKVCodecs {
         let tracks = mkv.audioTracks
         func make(_ t: MKVFile.Track) -> AudioSource? {
             if audioFormat(t) != nil { return MKVAudio(mkv, track: t) }
+            if t.codecID == "A_MS/ACM", let a = acm(t) {
+                return FFAudio(codec: a.id, extradata: a.extra, sampleRate: Int(t.sampleRate), channels: t.channels,
+                               blockAlign: a.blockAlign, bitRate: a.bitRate, bitsPerSample: a.bits, feed: MKVPacketFeed(mkv, track: t))
+            }
             guard let id = ffAudioCodec(t) else { return nil }
             var extra = t.codecPrivate
             // Matroska keeps ALAC's bare 24-byte config; FFmpeg wants it inside its 'alac' atom
             if id == AV_CODEC_ID_ALAC, let c = extra, c.count == 24 { extra = Data([0, 0, 0, 36]) + Data("alac".utf8) + Data(count: 4) + c }
-            return FFAudio(codec: id, extradata: extra, sampleRate: Int(t.sampleRate), channels: t.channels,
-                           feed: MKVPacketFeed(mkv, track: t))
+            let a = FFAudio(codec: id, extradata: extra, sampleRate: Int(t.sampleRate), channels: t.channels,
+                            feed: MKVPacketFeed(mkv, track: t))
+            // the same delays MKVAudio takes off for the system's decoders
+            a?.delay = id == AV_CODEC_ID_OPUS ? Double(t.codecDelay) / 1e9 : id == AV_CODEC_ID_AAC ? 1024 / max(1, t.sampleRate) : 0
+            return a
         }
         if let index, tracks.indices.contains(index), let s = make(tracks[index]) { return (s, index) }
         for t in tracks.filter(\.isDefault) + tracks { if let s = make(t), let i = tracks.firstIndex(where: { $0.number == t.number }) { return (s, i) } }

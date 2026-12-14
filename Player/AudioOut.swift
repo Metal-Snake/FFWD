@@ -93,7 +93,7 @@ final class AudioDecoder {
     private static func buffer(_ sb: CMSampleBuffer, _ f: AVAudioFormat) -> AVAudioBuffer? {
         let n = CMSampleBufferGetNumSamples(sb)
         guard n > 0 else { return nil }
-        if f.commonFormat != .otherFormat {
+        if f.streamDescription.pointee.mFormatID == kAudioFormatLinearPCM {   // also 24-bit, 8-bit and big-endian PCM (commonFormat .otherFormat)
             guard let b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: AVAudioFrameCount(n)) else { return nil }
             b.frameLength = AVAudioFrameCount(n)
             guard CMSampleBufferCopyPCMDataIntoAudioBufferList(sb, at: 0, frameCount: Int32(n), into: b.mutableAudioBufferList) == noErr else { return nil }

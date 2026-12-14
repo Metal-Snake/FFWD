@@ -185,6 +185,7 @@ enum MKVCodecs {
         var pcm = false
         switch t.codecID {
         case let id where id.hasPrefix("A_AAC"):
+            if let c = t.codecPrivate, aacNeedsFFmpeg(c, channels: t.channels) { return nil }
             asbd.mFormatID = kAudioFormatMPEG4AAC
             asbd.mFramesPerPacket = 1024
             cookie = t.codecPrivate.map(esds) ?? esds(asc(t))
@@ -193,6 +194,7 @@ enum MKVCodecs {
         case "A_MPEG/L3": asbd.mFormatID = kAudioFormatMPEGLayer3; asbd.mFramesPerPacket = 1152
         case "A_MPEG/L2": asbd.mFormatID = kAudioFormatMPEGLayer2; asbd.mFramesPerPacket = 1152
         case "A_OPUS":
+            if t.channels > 2 { return nil }   // the system's Opus decoder plays surround Opus as silence (GitHub issue 6)
             asbd.mFormatID = kAudioFormatOpus
             asbd.mSampleRate = 48000
             asbd.mFramesPerPacket = 960
@@ -209,12 +211,15 @@ enum MKVCodecs {
             }
         case "A_ALAC":
             return nil   // FFmpeg's decoder (AudioToolbox's rejects Matroska's packets)
-        case "A_PCM/INT/LIT", "A_PCM/FLOAT/IEEE":
+        case "A_PCM/INT/LIT", "A_PCM/INT/BIG", "A_PCM/FLOAT/IEEE":
             pcm = true
             let bits = t.bitDepth > 0 ? t.bitDepth : 16
+            guard bits % 8 == 0 else { return nil }
             asbd.mFormatID = kAudioFormatLinearPCM
+            // Matroska's 8-bit PCM is unsigned, as in WAV; every other integer depth is signed
             asbd.mFormatFlags = t.codecID.contains("FLOAT") ? kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked
-                                                             : kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked
+                              : bits == 8 ? kAudioFormatFlagIsPacked : kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked
+            if t.codecID.hasSuffix("BIG") { asbd.mFormatFlags |= kAudioFormatFlagIsBigEndian }
             asbd.mBitsPerChannel = UInt32(bits)
             asbd.mBytesPerFrame = UInt32(bits / 8 * t.channels)
             asbd.mBytesPerPacket = asbd.mBytesPerFrame
@@ -236,6 +241,25 @@ enum MKVCodecs {
                                             magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &f)
         guard status == noErr, let f else { return nil }
         return (f, pcm)
+    }
+
+    /// HE-AAC v2 (parametric stereo: a mono core, or object type 29) plays as silence through the system's
+    /// decoder in Matroska, so FFmpeg's decodes it.
+    static func aacNeedsFFmpeg(_ asc: Data, channels: Int) -> Bool {
+        let b = [UInt8](asc.prefix(6))
+        guard b.count >= 2 else { return false }
+        var pos = 0
+        func bits(_ n: Int) -> Int? {
+            var v = 0
+            for _ in 0..<n { guard pos / 8 < b.count else { return nil }; v = v << 1 | Int(b[pos / 8] >> (7 - pos % 8) & 1); pos += 1 }
+            return v
+        }
+        guard let obj = bits(5) else { return false }
+        if obj == 29 { return true }
+        guard obj != 31, let idx = bits(4) else { return false }
+        if idx == 15 { guard bits(24) != nil else { return false } }
+        guard let cc = bits(4) else { return false }
+        return cc == 1 && channels == 2
     }
 
     /// AudioSpecificConfig for legacy "A_AAC/MPEG4/LC"-style IDs that carry no CodecPrivate.
