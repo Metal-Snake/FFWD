@@ -52,6 +52,7 @@ let table = all(NSTableView.self, in: lib.panel).first!
 table.selectRowIndexes([2], byExtendingSelection: false)
 table.sortDescriptors = [NSSortDescriptor(key: "name", ascending: true)]; spin(0.3)
 shot("2-left")
+print("sheets at the edge hang from the player window:", lib.sheetHost === win)
 lib.move(to: .right, in: wc); spin(0.8)
 shot("3-right")
 lib.move(to: .bottom, in: wc); spin(0.8)
@@ -63,6 +64,7 @@ shot("5-bottom-search")
 search.stringValue = ""; search.sendAction(search.action, to: search.target)
 // its own window: transparent on screen, drawn into a bitmap
 lib.move(to: .window, in: wc); spin(0.8)
+print("sheets of the separate window hang from it:", lib.sheetHost === floatingWindow)
 if let w = floatingWindow, let f = w.contentView?.superview {
     w.alphaValue = 0
     f.layoutSubtreeIfNeeded(); spin(0.3)

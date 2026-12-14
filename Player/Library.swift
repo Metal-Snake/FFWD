@@ -846,9 +846,14 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
 
     // MARK: - Commands
 
+    /// The window a sheet of the Library's hangs from: the player the drawer belongs to, not the drawer itself, which
+    /// lies underneath the player and took its sheets down there with it (owner, 2026-12-13: the Add panel opened under
+    /// the player window). The separate window and the panel inside a player carry their own.
+    var sheetHost: NSWindow? { panel.window.map { $0 === drawerMade ? ($0.parent ?? $0) : $0 } }
+
     @objc func addFiles(_ s: Any?) {
         if !isOpen { open() }
-        guard let w = panel.window else { return }
+        guard let w = sheetHost else { return }
         openPanel.beginSheetModal(for: w) { [weak self] r in if r == .OK { self?.add(self?.openPanel.urls ?? []) } }
     }
     @objc private func addCurrent(_ s: Any?) {
@@ -875,7 +880,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
             guard r == .alertFirstButtonReturn, let self else { return }
             self.items = []; self.save(); self.reload()
         }
-        if let w = panel.window, isOpen { a.beginSheetModal(for: w, completionHandler: done) } else { done(a.runModal()) }
+        if let w = sheetHost, isOpen { a.beginSheetModal(for: w, completionHandler: done) } else { done(a.runModal()) }
     }
 
     @objc private func playClicked(_ s: Any?) { if table.clickedRow >= 0 { play(row: table.clickedRow) } }
