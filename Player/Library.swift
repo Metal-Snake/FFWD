@@ -415,7 +415,12 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     }
     @objc private func windowClosing(_ n: Notification) {
         guard let w = n.object as? NSWindow else { return }
-        if w === floatingMade, isOpen, dockedIn == nil { isOpen = false; return }   // its own close button
+        if w === floatingMade, isOpen, dockedIn == nil {   // its own close button
+            isOpen = false
+            // the last window: FFWD quits, as it does when the blank player closes last (a panel may not count as a window for AppKit)
+            DispatchQueue.main.async { if !NSApp.windows.contains(where: { $0.isVisible && $0 !== w }) { NSApp.terminate(nil) } }
+            return
+        }
         guard isOpen, w === dockedIn?.window else { return }
         if inside { dockedIn?.dockLibrary(nil, at: place, animated: false) }     // out of the closing window's view
         hideDrawer(animated: false); inside = false; dockedIn = nil
@@ -451,6 +456,9 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     static func holdsNow(_ w: NSWindow) -> Bool { w is LibraryDrawer }
     /// Open and sitting with this player (drawer or inside it): ⌘W then empties the player instead of closing it.
     func isWith(_ wc: PlayerWindowController) -> Bool { isOpen && dockedIn === wc }
+    /// Open in its own window, with no player beside it: it keeps FFWD open, and ⌘W on the last video then closes
+    /// the player and leaves this window (owner, 2026-12-14: it quit the app).
+    var standsAlone: Bool { isOpen && floatingShown && dockedIn == nil }
     /// The caret is in the search field. Only then do the player's keys step aside; with the list or the bare panel
     /// active, Space, ← and → and every other player key still work the video (owner, 2026-12-13). The list keeps
     /// ↑, ↓, Return and Delete for itself (`LibraryTable.keyDown`).

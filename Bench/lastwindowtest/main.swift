@@ -63,12 +63,28 @@ players().forEach { $0.window?.close() }; spin(0.3)
 // 7. the Library open beside one of two players (only with a throwaway home: CFFIXED_USER_HOME)
 if ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != nil {
     d.open([a]); spin(1); d.open([b]); spin(1.5)
-    Library.shared.toggle(); spin(1.5)
+    Library.shared.move(to: .left); spin(1.5)     // opens it at an edge (a run before may have left it in its own window)
     let with = players().first { Library.shared.isWith($0) }
     check(with != nil, "the Library docks with a player")
     check(with?.closeVideo() == true, "⌘W there empties that player"); spin(0.5)
     check(with?.isEmpty == true && with?.window?.isVisible == true && Library.shared.isWith(with!), "and the Library stays with it")
     Library.shared.toggle(); spin(0.5)
+    players().forEach { $0.window?.close() }; spin(0.3)
+    players().forEach { $0.window?.close() }; spin(0.3)
+    // 8. the Library in its own window (owner, 2026-12-14: ⌘W on the last video quit FFWD): ⌘W closes the player, the Library stays, no quit
+    Library.windowHook = { w in observers += adopt(w) }
+    d.open([a]); spin(1.5)
+    Library.shared.move(to: .window); spin(1)
+    check(Library.shared.standsAlone, "the Library is open in its own window")
+    let only = players().first
+    check(players().count == 1 && only?.closeVideo() == false, "⌘W on the last video then closes the player window")
+    only?.window?.close(); spin(0.5)          // (a parked window is borderless: performClose would refuse it)
+    check(players().isEmpty, "no blank player is put up")
+    check(Library.shared.standsAlone, "the Library's window stays")
+    check(!d.applicationShouldTerminateAfterLastWindowClosed(app), "and FFWD does not quit")
+    d.open([b]); spin(1.5)
+    check(players().count == 1 && players().first?.isEmpty == false, "a video opens again beside it")
+    Library.shared.close(); spin(0.3)
     players().forEach { $0.window?.close() }; spin(0.3)
     players().forEach { $0.window?.close() }; spin(0.3)
 } else { print("skip the Library case: set CFFIXED_USER_HOME") }

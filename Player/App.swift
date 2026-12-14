@@ -91,7 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // closing the last video leaves the blank player instead of quitting (owner, 2026-12-14); closing that one quits.
             // Made here, inside windowWillClose, so AppKit never sees a moment with no window. Not while another
             // window (a recorder, Settings, Help) stays open: that one keeps FFWD running.
-            if !wc.isEmpty, windows.isEmpty, !otherWindowOpen(besides: wc.window) { blankPlayer().window?.makeKeyAndOrderFront(nil) }
+            if !wc.isEmpty, windows.isEmpty, !otherWindowOpen(besides: wc.window), !(Library.made && Library.shared.standsAlone) { blankPlayer().window?.makeKeyAndOrderFront(nil) }
         }
         wc.onOpen = { [weak self] in self?.openDocument(nil) }
         if let w = wc.window { Self.beforeShowing?(w) }
@@ -144,7 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Closing the last window quits: the blank player, or a recorder or Settings window left last. Closing the last
     /// video puts the blank player up first (`present`), so that alone never quits. (Before the first window, at launch, nothing has
     /// closed yet, so this isn't asked.)
-    func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { openedAny }
+    func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { openedAny && !(Library.made && Library.shared.standsAlone) }
     func applicationWillTerminate(_ n: Notification) {
         ConvertJob.cancelAll()                              // no encoder outlives FFWD, no half file is left
         Diagnostics.quitting()
@@ -533,6 +533,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     func closeVideo() -> Bool {
         if items.count > 1 { dropCurrent(); return true }
         guard !isEmpty else { return false }
+        if Library.made && Library.shared.standsAlone { return false }   // the Library in its own window stays; this window closes
         let players = (NSApp.delegate as? AppDelegate)?.windows ?? []
         guard players.allSatisfy({ $0 === self }) || (Library.made && Library.shared.isWith(self)) else { return false }
         clearVideo()

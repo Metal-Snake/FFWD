@@ -427,6 +427,7 @@ extension AppDelegate: NSMenuDelegate {
     /// The standard About panel with FFWD's credits laid out as Docuria's are: links first, then one line per library.
     @objc func showAbout(_ s: Any?) {
         NSApp.orderFrontStandardAboutPanel(options: [.credits: About.credits()])
+        About.linkCopyright()
     }
     @objc func showLicenses(_ s: Any?) {
         if let u = HelpWindow.licenses { NSWorkspace.shared.open(u) }
@@ -458,11 +459,10 @@ enum About {
             out.append(NSAttributedString(string: kept, attributes: plain.merging([.link: URL(string: u)!]) { $1 }))
         }
         add(L("Website:") + " "); link("amplifyinteractions.com/ffwd", "https://amplifyinteractions.com/ffwd/")
-        add("\n" + L("Made by Amplify Interactions:") + " "); link("amplifyinteractions.com", "https://amplifyinteractions.com")
         add("\n" + L("Source code:") + " "); link("github.com/Mstormer/FFWD", "https://github.com/Mstormer/FFWD")
         add("\n" + L("License:") + " "); link("GNU GPL v3", "https://www.gnu.org/licenses/gpl-3.0.html")
         add("\n\n")
-        let spaced = NSMutableParagraphStyle(); spaced.paragraphSpacing = 4
+        let spaced = NSMutableParagraphStyle(); spaced.paragraphSpacing = 4; spaced.alignment = .center
         out.append(NSAttributedString(string: [
             "FFmpeg 9.0.2 — GNU LGPL v2.1, © the FFmpeg developers.",
             "LAME 4.0 (MP3 saving) — GNU LGPL, © The LAME Project.",
@@ -472,7 +472,33 @@ enum About {
         add("\n\n" + L("Source for FFmpeg, LAME and dav1d:") + " ")
         link(L("Third-party source"), "https://github.com/Mstormer/FFWD/releases/tag/third-party-source")
         add("\n" + String(format: L("Full license texts: Help › %@"), L("Open-Source Licenses")))
+        let centred = NSMutableParagraphStyle(); centred.alignment = .center   // centred like the panel's name, version and © line (owner, 2026-12-14)
+        out.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: out.length)) { v, r, _ in
+            if v == nil { out.addAttribute(.paragraphStyle, value: centred, range: r) }
+        }
         return out
+    }
+
+    /// The panel's © line (NSHumanReadableCopyright) opens amplifyinteractions.com when clicked (owner, 2026-12-14).
+    /// The standard panel has no option for that, so its label is found by its text and given a link.
+    @discardableResult static func linkCopyright(_ text: String? = nil) -> NSTextField? {
+        guard let c = text ?? Bundle.main.object(forInfoDictionaryKey: "NSHumanReadableCopyright") as? String, !c.isEmpty,
+              let url = URL(string: "https://amplifyinteractions.com") else { return nil }
+        func find(_ v: NSView) -> NSTextField? {
+            if let f = v as? NSTextField, f.stringValue == c { return f }
+            for s in v.subviews { if let f = find(s) { return f } }
+            return nil
+        }
+        for w in NSApp.windows where w.isVisible {
+            guard let root = w.contentView, let f = find(root) else { continue }
+            let a = NSMutableAttributedString(attributedString: f.attributedStringValue)
+            a.addAttribute(.link, value: url, range: NSRange(location: 0, length: a.length))
+            f.allowsEditingTextAttributes = true; f.isSelectable = true   // a label shows and follows a link only when selectable
+            f.attributedStringValue = a
+            f.toolTip = "amplifyinteractions.com"
+            return f
+        }
+        return nil
     }
 }
 

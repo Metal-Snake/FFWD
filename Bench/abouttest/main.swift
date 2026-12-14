@@ -19,3 +19,21 @@ for (name, look) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
     }
 }
 print(About.credits().string)
+
+// The real panel, transparent (a harness has no Info.plist, so the © text is passed in), to check the © line gets its link.
+NSApp.setActivationPolicy(.accessory)
+let copy = "© AmplifyInteractions.com"
+NSApp.orderFrontStandardAboutPanel(options: [.credits: About.credits(), NSApplication.AboutPanelOptionKey(rawValue: "Copyright"): copy])
+let panel = NSApp.windows.first { $0.isVisible && !($0 is NSMenu) }
+panel?.alphaValue = 0
+if let f = About.linkCopyright(copy) {
+    let a = f.attributedStringValue
+    let link = a.length > 0 ? a.attribute(.link, at: 0, effectiveRange: nil) : nil
+    print("copyright field:", f.stringValue, "link:", link.map { "\($0)" } ?? "NONE", "selectable:", f.isSelectable)
+    if let w = panel, let v = w.contentView {
+        let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!; v.cacheDisplay(in: v.bounds, to: rep)
+        try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(out)/about-panel.png"))
+        print("about-panel.png")
+    }
+} else { print("copyright field: NOT FOUND") }
+panel?.close()

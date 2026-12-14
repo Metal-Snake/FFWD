@@ -165,7 +165,6 @@
 "MP3 can hold one or two channels; this recording has %d." = "MP3は1または2チャンネルまで対応しています。この録音は%dチャンネルです。";
 "MP4 and M4V" = "MP4とM4V";
 "MPEG and DVD" = "MPEGとDVD";
-"Made by Amplify Interactions:" = "開発元 Amplify Interactions:";
 "Makes the recording louder or quieter. Double-click the number to return to 0 dB." = "録音の音量を上げたり下げたりします。数値をダブルクリックすると0 dBに戻ります。";
 "Matroska and WebM" = "MatroskaとWebM";
 "Medium" = "中";

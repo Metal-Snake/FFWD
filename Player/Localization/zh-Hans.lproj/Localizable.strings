@@ -165,7 +165,6 @@
 "MP3 can hold one or two channels; this recording has %d." = "MP3 只支持一个或两个声道；此录音有 %d 个声道。";
 "MP4 and M4V" = "MP4 和 M4V";
 "MPEG and DVD" = "MPEG 和 DVD";
-"Made by Amplify Interactions:" = "由 Amplify Interactions 制作：";
 "Makes the recording louder or quieter. Double-click the number to return to 0 dB." = "调高或调低录音音量。双击数字可恢复为 0 dB。";
 "Matroska and WebM" = "Matroska 和 WebM";
 "Medium" = "中";

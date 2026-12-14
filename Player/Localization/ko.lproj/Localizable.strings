@@ -165,7 +165,6 @@
 "MP3 can hold one or two channels; this recording has %d." = "MP3는 1채널 또는 2채널만 지원하며, 이 녹음은 %d채널입니다.";
 "MP4 and M4V" = "MP4 및 M4V";
 "MPEG and DVD" = "MPEG 및 DVD";
-"Made by Amplify Interactions:" = "제작: Amplify Interactions:";
 "Makes the recording louder or quieter. Double-click the number to return to 0 dB." = "녹음 음량을 키우거나 줄입니다. 숫자를 더블클릭하면 0dB로 돌아갑니다.";
 "Matroska and WebM" = "Matroska 및 WebM";
 "Medium" = "보통";
