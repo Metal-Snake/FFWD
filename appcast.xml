@@ -7,6 +7,39 @@
     <language>en</language>
     <!-- items: newest first -->
     <item>
+      <title>Version 0.5.2</title>
+      <pubDate>Mon, 14 Dec 2026 13:36:44 +0000</pubDate>
+      <sparkle:version>33</sparkle:version>
+      <sparkle:shortVersionString>0.5.2</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
+      <description><![CDATA[<meta name="color-scheme" content="light dark">
+<style>body{font:13px -apple-system,system-ui,sans-serif}h3{font-size:14px;margin:14px 0 2px}p{margin:0 0 6px}ul{margin:4px 0 0;padding-left:18px}li{margin:1px 0}</style>
+<h3>Library</h3>
+<p>Keep the videos and audio you come back to in one list. View › Library (⌘L) slides it out beside the player; drag it off to make it its own window. Sort it, search it, and pick up each file where you left off.</p>
+<h3>Edit and export audio</h3>
+<p>File › Edit Audio… (⌘E) opens an audio file for trimming, splitting and volume changes, and File › Export Audio As… (⇧⌘E) saves it as M4A, MP3, Ogg or WAV. Your original file is never changed. Audio files also show their album art.</p>
+<h3>Save Video As…</h3>
+<p>File › Save Video As… (⇧⌘S) saves a web video you’ve opened, or converts any video to a smaller H.265 file. HandBrake can do the converting if you have it; Settings › Add-ons installs it.</p>
+<h3>Picture presets and rotation</h3>
+<p>Settings › Appearance has sliders for brightness, contrast, gamma, saturation and hue. Save them as presets and step through them with ⇧H or View › Picture. Turn a video with View › Rotate (⇧⌘R, ⇧⌘L).</p>
+<h3>Waveform seek bar</h3>
+<p>View › Waveform Seek Bar draws the seek bar as the sound’s waveform, for videos too. Hold ⌥ over the bar to see the sound around the pointer. A-B loop points are marked on the bar.</p>
+<h3>Subtitles where you want them</h3>
+<p>Settings › Subtitles has a Position slider. You can also drag on the subtitles button: sideways moves them, up and down changes their size. Dragging sideways on the speed changes the speed.</p>
+<ul>
+<li>Subtitles sit closer to the edge in large windows</li>
+<li>A window shrunk to its smallest size grows again</li>
+<li>Dropped subtitle files, pictures and Finder’s icon files no longer land in the playlist</li>
+<li>Open in FFWD finds videos inside embedded players in Firefox</li>
+<li>Less work while paused, and a smoother waveform bar</li>
+<li>Failed conversions explain why, and leave no hidden files behind</li>
+<li>Reduce Motion is respected when panels open and close</li>
+<li>The tour (Help › Onboarding) covers playlists, the info panel, Picture in Picture and the Library</li>
+<li>⌘, closes Settings when it’s already in front</li>
+</ul>]]></description>
+      <enclosure url="https://github.com/Mstormer/FFWD/releases/download/update-files/FFWD-0.5.2-update.zip" type="application/zip" sparkle:edSignature="mZIOAuBqmoZGVKWy3c9Cd2YesUjs+hp0zbpnpZbZinB0vb2AiR4y7+7DTP9GibWA8duww4BrelPvDitR8Ep+Dg==" length="18338394"/>
+    </item>
+    <item>
       <title>Version 0.5.1</title>
       <pubDate>Sun, 13 Dec 2026 17:47:59 +0000</pubDate>
       <sparkle:version>32</sparkle:version>
