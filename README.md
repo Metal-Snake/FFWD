@@ -163,7 +163,7 @@ Sound goes through AVAudioEngine with a time-pitch unit and the picture follows 
 
 ## Development
 
-Tests are small command-line harnesses in `Bench/`. `CLAUDE.md` has the build commands and conventions.
+Tests are small command-line harnesses in `Bench/`.
 
 ```bash
 Bench/make-formats.sh                    # test clips, including truncated and corrupt ones
