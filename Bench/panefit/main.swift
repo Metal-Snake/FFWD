@@ -16,6 +16,8 @@ func lowest(_ v: NSView, in doc: NSView) -> CGFloat {
     var m: CGFloat = 0
     for s in v.subviews where !s.isHidden {
         if s is NSControl || s is NSImageView { m = max(m, doc.convert(s.bounds, from: s).maxY) }
+        // a box that draws its own picture (the subtitle preview's frame of film) ends where the box ends, not at the text inside it
+        if s.layer?.sublayers?.contains(where: { $0 is CAGradientLayer }) == true { m = max(m, doc.convert(s.bounds, from: s).maxY) }
         m = max(m, lowest(s, in: doc))
     }
     return m
