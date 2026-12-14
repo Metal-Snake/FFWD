@@ -79,7 +79,7 @@ enum MainMenu {
 
         // FFWD
         let appMenu = submenu(main, "FFWD")
-        appMenu.addItem(withTitle: L("About FFWD"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: L("About FFWD"), action: #selector(AppDelegate.showAbout(_:)), keyEquivalent: "").target = app
         add(appMenu, rows(.checkForUpdates))
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: L("Settings…"), action: #selector(AppDelegate.showSettings), keyEquivalent: ",").target = app
@@ -225,7 +225,7 @@ enum MainMenu {
         let sel: Selector
         var target: AnyObject?
         switch a {
-        case .closeWindow where windowOwn: sel = #selector(NSWindow.performClose(_:))
+        case .closeWindow where windowOwn: sel = #selector(NSWindow.closeEvenFaded(_:))
         case .toggleFullScreen where windowOwn: sel = #selector(NSWindow.toggleFullScreen(_:))
         case .addSubtitleFile: sel = #selector(PlayerView.addSubtitleFile(_:))
         case .openFile, .openMostRecent, .showHelp, .newRecording, .openURL, .checkForUpdates, .showLibrary: sel = #selector(AppDelegate.performCommand(_:)); target = app
@@ -424,10 +424,56 @@ extension AppDelegate: NSMenuDelegate {
     }
 
     @objc func showHelp(_ s: Any?) { HelpWindow.shared.show() }
+    /// The standard About panel with FFWD's credits laid out as Docuria's are: links first, then one line per library.
+    @objc func showAbout(_ s: Any?) {
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: About.credits()])
+    }
     @objc func showLicenses(_ s: Any?) {
         if let u = HelpWindow.licenses { NSWorkspace.shared.open(u) }
     }
     @objc func showOtherProjects(_ s: Any?) { NSWorkspace.shared.open(URL(string: "https://amplifyinteractions.com")!) }
+}
+
+extension NSWindow {
+    /// Close (⌘W). A player first drops just its video where it can (`PlayerWindowController.closeVideo`).
+    /// `performClose` does nothing while the close button is faded out, which the player does while a
+    /// video plays (owner, 2026-12-14: ⌘W only worked when paused). Asks the delegate as performClose would.
+    @objc func closeEvenFaded(_ s: Any?) {
+        if let pc = windowController as? PlayerWindowController, pc.closeVideo() { return }   // a playlist, or the last video
+        guard let b = standardWindowButton(.closeButton), b.alphaValue < 0.01, styleMask.contains(.closable) else { performClose(s); return }
+        if let d = delegate, d.responds(to: #selector(NSWindowDelegate.windowShouldClose(_:))), d.windowShouldClose?(self) == false { return }
+        close()
+    }
+}
+
+/// The About panel's credits (the version and © AmplifyInteractions.com come from the Info.plist).
+enum About {
+    static func credits() -> NSAttributedString {
+        let small = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        let plain: [NSAttributedString.Key: Any] = [.font: small, .foregroundColor: NSColor.secondaryLabelColor]
+        let out = NSMutableAttributedString()
+        func add(_ t: String) { out.append(NSAttributedString(string: t, attributes: plain)) }
+        func link(_ t: String, _ u: String) {   // a link never breaks across lines (no-break spaces and hyphens)
+            let kept = t.replacingOccurrences(of: " ", with: "\u{00A0}").replacingOccurrences(of: "-", with: "\u{2011}")
+            out.append(NSAttributedString(string: kept, attributes: plain.merging([.link: URL(string: u)!]) { $1 }))
+        }
+        add(L("Website:") + " "); link("amplifyinteractions.com/ffwd", "https://amplifyinteractions.com/ffwd/")
+        add("\n" + L("Made by Amplify Interactions:") + " "); link("amplifyinteractions.com", "https://amplifyinteractions.com")
+        add("\n" + L("Source code:") + " "); link("github.com/Mstormer/FFWD", "https://github.com/Mstormer/FFWD")
+        add("\n" + L("License:") + " "); link("GNU GPL v3", "https://www.gnu.org/licenses/gpl-3.0.html")
+        add("\n\n")
+        let spaced = NSMutableParagraphStyle(); spaced.paragraphSpacing = 4
+        out.append(NSAttributedString(string: [
+            "FFmpeg 9.0.2 — GNU LGPL v2.1, © the FFmpeg developers.",
+            "LAME 4.0 (MP3 saving) — GNU LGPL, © The LAME Project.",
+            "dav1d 1.5.5 (AV1 video) — BSD 2-Clause License, © VideoLAN and dav1d authors.",
+            "Sparkle 2.10.1 (updates) — MIT License, © Andy Matuschak, the Sparkle Project and contributors.",
+        ].joined(separator: "\n"), attributes: plain.merging([.paragraphStyle: spaced]) { $1 }))
+        add("\n\n" + L("Source for FFmpeg, LAME and dav1d:") + " ")
+        link(L("Third-party source"), "https://github.com/Mstormer/FFWD/releases/tag/third-party-source")
+        add("\n" + String(format: L("Full license texts: Help › %@"), L("Open-Source Licenses")))
+        return out
+    }
 }
 
 /// A list of every shortcut, one ruled row each, generated from the menu bar so it can't drift out of date.

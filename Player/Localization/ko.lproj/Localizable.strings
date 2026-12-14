@@ -122,6 +122,7 @@
 "Format" = "포맷";
 "Format:" = "포맷:";
 "Frame rate" = "프레임 속도";
+"Full license texts: Help › %@" = "전체 라이선스 텍스트: 도움말 › %@";
 "Full screen" = "전체 화면";
 "General" = "일반";
 "Gestures and Controls Off" = "제스처 및 제어 끔";
@@ -151,6 +152,7 @@
 "Larger Subtitles" = "자막 크게";
 "Last chapter" = "마지막 챕터";
 "Leave full screen to use Picture in Picture" = "화면 속 화면을 사용하려면 전체 화면을 종료하세요";
+"License:" = "라이선스:";
 "Look" = "모양";
 "Looking for subtitles…" = "자막 찾는 중…";
 "Loop" = "반복";
@@ -163,6 +165,7 @@
 "MP3 can hold one or two channels; this recording has %d." = "MP3는 1채널 또는 2채널만 지원하며, 이 녹음은 %d채널입니다.";
 "MP4 and M4V" = "MP4 및 M4V";
 "MPEG and DVD" = "MPEG 및 DVD";
+"Made by Amplify Interactions:" = "제작: Amplify Interactions:";
 "Makes the recording louder or quieter. Double-click the number to return to 0 dB." = "녹음 음량을 키우거나 줄입니다. 숫자를 더블클릭하면 0dB로 돌아갑니다.";
 "Matroska and WebM" = "Matroska 및 WebM";
 "Medium" = "보통";
@@ -324,6 +327,8 @@
 "Slower" = "더 느리게";
 "Smaller Subtitles" = "자막 작게";
 "Sound from One App" = "한 앱의 소리";
+"Source code:" = "소스 코드:";
+"Source for FFmpeg, LAME and dav1d:" = "FFmpeg, LAME, dav1d 소스:";
 "Space to record" = "Space로 녹음";
 "Speed" = "속도";
 "Split" = "분할";
@@ -364,6 +369,7 @@
 "There is nothing to save." = "저장할 내용이 없습니다.";
 "Thick" = "굵게";
 "Thin" = "얇게";
+"Third-party source" = "타사 소스";
 "This Mac's Opus encoder couldn't be set up." = "이 Mac의 Opus 인코더를 설정할 수 없습니다.";
 "This is a web page, not a video file. Install yt-dlp (brew install yt-dlp) to play YouTube links." = "이것은 웹 페이지이며 비디오 파일이 아닙니다. YouTube 링크를 재생하려면 yt-dlp(brew install yt-dlp)를 설치하세요.";
 "This needs a file macOS can play itself (MP4, MOV, M4V…)" = "macOS가 직접 재생할 수 있는 파일(MP4, MOV, M4V…)이 필요합니다";
@@ -404,6 +410,7 @@
 "WAV and AIFF" = "WAV 및 AIFF";
 "Waiting for permission to use the microphone…" = "마이크 사용 권한을 기다리는 중…";
 "Waveform of the recording" = "녹음의 파형";
+"Website:" = "웹사이트:";
 "Welcome to FFWD" = "FFWD에 오신 것을 환영합니다";
 "When FFWD opens" = "FFWD을 열 때";
 "When a video opens" = "동영상을 열 때";

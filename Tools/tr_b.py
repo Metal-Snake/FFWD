@@ -296,4 +296,11 @@ MORE = {
 "Turn Vivid On": ["Lebendig einschalten","Activer le mode vif","Activar vívido","Attiva vivido","Ativar vívido","ビビッドをオンにする","선명하게 켜기","打开鲜艳"],
 "Turn Vivid Off": ["Lebendig ausschalten","Désactiver le mode vif","Desactivar vívido","Disattiva vivido","Desativar vívido","ビビッドをオフにする","선명하게 끄기","关闭鲜艳"],
 "Picture:": ["Bild:","Image :","Imagen:","Immagine:","Imagem:","映像:","화면:","画面："],
+"Website:": ["Website:","Site web :","Sitio web:","Sito web:","Site:","ウェブサイト:","웹사이트:","网站："],
+"Made by Amplify Interactions:": ["Entwickelt von Amplify Interactions:","Créé par Amplify Interactions :","Creado por Amplify Interactions:","Realizzato da Amplify Interactions:","Feito pela Amplify Interactions:","開発元 Amplify Interactions:","제작: Amplify Interactions:","由 Amplify Interactions 制作："],
+"Source code:": ["Quellcode:","Code source :","Código fuente:","Codice sorgente:","Código-fonte:","ソースコード:","소스 코드:","源代码："],
+"Source for FFmpeg, LAME and dav1d:": ["Quellcode von FFmpeg, LAME und dav1d:","Source de FFmpeg, LAME et dav1d :","Código fuente de FFmpeg, LAME y dav1d:","Sorgente di FFmpeg, LAME e dav1d:","Código-fonte do FFmpeg, LAME e dav1d:","FFmpeg、LAME、dav1dのソース:","FFmpeg, LAME, dav1d 소스:","FFmpeg、LAME 和 dav1d 的源代码："],
+"Third-party source": ["Quellcode von Drittanbietern","Sources tierces","Código de terceros","Sorgenti di terze parti","Código de terceiros","サードパーティのソース","타사 소스","第三方源代码"],
+"Full license texts: Help › %@": ["Vollständige Lizenztexte: Hilfe › %@","Textes complets des licences : Aide › %@","Textos completos de las licencias: Ayuda › %@","Testi completi delle licenze: Aiuto › %@","Textos completos das licenças: Ajuda › %@","ライセンス全文: ヘルプ › %@","전체 라이선스 텍스트: 도움말 › %@","完整许可文本：帮助 › %@"],
+"License:": ["Lizenz:","Licence :","Licencia:","Licenza:","Licença:","ライセンス:","라이선스:","许可证："],
 }

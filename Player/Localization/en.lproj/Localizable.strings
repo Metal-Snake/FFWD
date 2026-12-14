@@ -186,6 +186,7 @@
 "Format" = "Format";
 "Format:" = "Format:";
 "Frame rate" = "Frame rate";
+"Full license texts: Help › %@" = "Full license texts: Help › %@";
 "Full screen" = "Full screen";
 "General" = "General";
 "Gestures and Controls Off" = "Gestures and Controls Off";
@@ -236,6 +237,7 @@
 "Lets FFWD play YouTube and other video pages by their address. Installed with Homebrew, or downloaded from yt-dlp’s own releases." = "Lets FFWD play YouTube and other video pages by their address. Installed with Homebrew, or downloaded from yt-dlp’s own releases.";
 "Library" = "Library";
 "Library Options" = "Library Options";
+"License:" = "License:";
 "Look" = "Look";
 "Looking for subtitles…" = "Looking for subtitles…";
 "Loop" = "Loop";
@@ -249,6 +251,7 @@
 "MP3 can hold one or two channels; this recording has %d." = "MP3 can hold one or two channels; this recording has %d.";
 "MP4 and M4V" = "MP4 and M4V";
 "MPEG and DVD" = "MPEG and DVD";
+"Made by Amplify Interactions:" = "Made by Amplify Interactions:";
 "Makes the recording louder or quieter. Double-click the number to return to 0 dB." = "Makes the recording louder or quieter. Double-click the number to return to 0 dB.";
 "Mapped by FFWD (Vivid)" = "Mapped by FFWD (Vivid)";
 "Matroska and WebM" = "Matroska and WebM";
@@ -486,6 +489,8 @@
 "Sound from One App" = "Sound from One App";
 "Sound: %@" = "Sound: %@";
 "Sound: This Mac’s Output" = "Sound: This Mac’s Output";
+"Source code:" = "Source code:";
+"Source for FFmpeg, LAME and dav1d:" = "Source for FFmpeg, LAME and dav1d:";
 "Space to record" = "Space to record";
 "Speed" = "Speed";
 "Speed:" = "Speed:";
@@ -553,6 +558,7 @@
 "These subtitles are in a format FFWD can't show yet" = "These subtitles are in a format FFWD can't show yet";
 "Thick" = "Thick";
 "Thin" = "Thin";
+"Third-party source" = "Third-party source";
 "This Mac has no Homebrew. HandBrake’s site has the command-line version to download; put HandBrakeCLI in /usr/local/bin and FFWD finds it." = "This Mac has no Homebrew. HandBrake’s site has the command-line version to download; put HandBrakeCLI in /usr/local/bin and FFWD finds it.";
 "This Mac's Opus encoder couldn't be set up." = "This Mac's Opus encoder couldn't be set up.";
 "This Mac's encoder can't make H.265 from this video." = "This Mac's encoder can't make H.265 from this video.";
@@ -615,6 +621,7 @@
 "Waveform Seek Bar" = "Waveform Seek Bar";
 "Waveform of the recording" = "Waveform of the recording";
 "Web videos" = "Web videos";
+"Website:" = "Website:";
 "Welcome to FFWD" = "Welcome to FFWD";
 "When FFWD opens" = "When FFWD opens";
 "When a video opens" = "When a video opens";

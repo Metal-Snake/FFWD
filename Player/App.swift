@@ -85,8 +85,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func present(_ wc: PlayerWindowController) {
         windows.append(wc)
-        wc.onClose = { [weak self, weak wc] in self?.windows.removeAll { $0 === wc } }
+        wc.onClose = { [weak self, weak wc] in
+            guard let self, let wc else { return }
+            windows.removeAll { $0 === wc }
+            // closing the last video leaves the blank player instead of quitting (owner, 2026-12-14); closing that one quits.
+            // Made here, inside windowWillClose, so AppKit never sees a moment with no window. Not while another
+            // window (a recorder, Settings, Help) stays open: that one keeps FFWD running.
+            if !wc.isEmpty, windows.isEmpty, !otherWindowOpen(besides: wc.window) { blankPlayer().window?.makeKeyAndOrderFront(nil) }
+        }
         wc.onOpen = { [weak self] in self?.openDocument(nil) }
+        if let w = wc.window { Self.beforeShowing?(w) }
         wc.showWindow(nil)
         // not under the Open panel at launch: that case starts it once the panel has gone
         if !(wc.isEmpty && Launch.opensPanel) { tourSoon(wc) }
@@ -104,6 +112,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let wc = PlayerWindowController(urls: [])
         present(wc)
         return wc
+    }
+
+    /// Test seam: harnesses park each player window before it is shown (`Bench/lastwindowtest`).
+    static var beforeShowing: ((NSWindow) -> Void)?
+
+    private func otherWindowOpen(besides w: NSWindow?) -> Bool {
+        NSApp.windows.contains { $0 !== w && $0.isVisible && $0.parent == nil && !($0 is NSPanel) && $0.styleMask.contains(.titled) }
     }
 
     /// What is opened next goes into the blank window, if there is one, instead of a second window.
@@ -126,7 +141,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var d: ObjCBool = false
         return FileManager.default.fileExists(atPath: u.path, isDirectory: &d) && d.boolValue
     }
-    /// Closing the last window quits, the blank player included. (Before the first window, at launch, nothing has
+    /// Closing the last window quits: the blank player, or a recorder or Settings window left last. Closing the last
+    /// video puts the blank player up first (`present`), so that alone never quits. (Before the first window, at launch, nothing has
     /// closed yet, so this isn't asked.)
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { openedAny }
     func applicationWillTerminate(_ n: Notification) {
@@ -508,6 +524,58 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         view.gesturesLocked = pipLocked
         pipChrome?.setLocked(pipLocked)
         view.note(pipLocked ? L("Gestures and Controls Off") : L("Gestures and Controls On"))
+    }
+
+    /// File › Close (⌘W) on a player (owner, 2026-12-14). With a playlist: the video leaves the list and the next one
+    /// plays. The last video, with the Library beside it or no other player open: the window goes back to the blank
+    /// player where it is, so the Library stays put. Otherwise false, and the window closes (the last one closed puts
+    /// up a blank player: `AppDelegate.present`).
+    func closeVideo() -> Bool {
+        if items.count > 1 { dropCurrent(); return true }
+        guard !isEmpty else { return false }
+        let players = (NSApp.delegate as? AppDelegate)?.windows ?? []
+        guard players.allSatisfy({ $0 === self }) || (Library.made && Library.shared.isWith(self)) else { return false }
+        clearVideo()
+        return true
+    }
+
+    private func dropCurrent() {
+        let i = current
+        if let p = view.webPage { WebCache.windowClosed(p) }
+        items.remove(at: i)
+        let n = min(i, items.count - 1)
+        list.set(items, current: n)
+        list.isHidden = items.count < 2 || inPiP
+        host.needsLayout = true
+        updateMenuKeys()
+        play(n)
+    }
+
+    /// The window as a blank player again: the video stops and goes, the drop-or-click prompt comes back.
+    private func clearVideo() {
+        if inPiP { togglePiP() }
+        let old = view
+        if let p = old.webPage { WebCache.windowClosed(p) }
+        let sound = old.soundState
+        old.unturnWindow()
+        old.teardown()
+        old.removeFromSuperview()
+        items = []; current = 0
+        list.set(items, current: 0)
+        list.isHidden = true
+        let v = PlayerView(frame: host.bounds)
+        v.startSound = sound
+        view = v
+        install(v)
+        showPrompt()
+        if let w = window {
+            if !w.styleMask.contains(.fullScreen) { w.resizeIncrements = NSSize(width: 1, height: 1) }   // clears the video's shape
+            w.minSize = PlayerSize.blankMinimum
+            let f = w.frame, m = w.frameRect(forContentRect: NSRect(origin: .zero, size: PlayerSize.blankMinimum)).size
+            if f.width < m.width || f.height < m.height { w.setFrame(NSRect(x: f.minX, y: f.maxY - max(f.height, m.height), width: max(f.width, m.width), height: max(f.height, m.height)), display: true) }
+        }
+        host.needsLayout = true
+        updateMenuKeys()
     }
 
     private func updateMenuKeys() { MainMenu.setPlaylistMode(items.count > 1, visible: !list.isHidden) }
@@ -2782,7 +2850,7 @@ final class PlayerView: NSView {
         case .resetAspect: setAspect(nil)
         case .toggleInfo: toggleInfo(nil); flash(hud, L(infoPanel.isHidden ? "Info Off" : "Info On"))
         case .toggleFullScreen: goFullScreen()
-        case .closeWindow: window?.performClose(nil)
+        case .closeWindow: window?.closeEvenFaded(nil)
         case .addSubtitleFile: addSubtitleFile(nil)
         case .previousVideo: onSwitch?(-1)
         case .nextVideo: onSwitch?(1)

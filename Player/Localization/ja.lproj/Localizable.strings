@@ -122,6 +122,7 @@
 "Format" = "フォーマット";
 "Format:" = "フォーマット:";
 "Frame rate" = "フレームレート";
+"Full license texts: Help › %@" = "ライセンス全文: ヘルプ › %@";
 "Full screen" = "フルスクリーン";
 "General" = "一般";
 "Gestures and Controls Off" = "ジェスチャとコントロール オフ";
@@ -151,6 +152,7 @@
 "Larger Subtitles" = "字幕を大きく";
 "Last chapter" = "最後のチャプター";
 "Leave full screen to use Picture in Picture" = "ピクチャインピクチャを使うにはフルスクリーンを解除してください";
+"License:" = "ライセンス:";
 "Look" = "表示";
 "Looking for subtitles…" = "字幕を検索中…";
 "Loop" = "リピート";
@@ -163,6 +165,7 @@
 "MP3 can hold one or two channels; this recording has %d." = "MP3は1または2チャンネルまで対応しています。この録音は%dチャンネルです。";
 "MP4 and M4V" = "MP4とM4V";
 "MPEG and DVD" = "MPEGとDVD";
+"Made by Amplify Interactions:" = "開発元 Amplify Interactions:";
 "Makes the recording louder or quieter. Double-click the number to return to 0 dB." = "録音の音量を上げたり下げたりします。数値をダブルクリックすると0 dBに戻ります。";
 "Matroska and WebM" = "MatroskaとWebM";
 "Medium" = "中";
@@ -324,6 +327,8 @@
 "Slower" = "遅く";
 "Smaller Subtitles" = "字幕を小さく";
 "Sound from One App" = "1 つの App の音";
+"Source code:" = "ソースコード:";
+"Source for FFmpeg, LAME and dav1d:" = "FFmpeg、LAME、dav1dのソース:";
 "Space to record" = "Spaceで録音";
 "Speed" = "速度";
 "Split" = "分割";
@@ -364,6 +369,7 @@
 "There is nothing to save." = "保存するものがありません。";
 "Thick" = "太い";
 "Thin" = "細い";
+"Third-party source" = "サードパーティのソース";
 "This Mac's Opus encoder couldn't be set up." = "このMacのOpusエンコーダを設定できませんでした。";
 "This is a web page, not a video file. Install yt-dlp (brew install yt-dlp) to play YouTube links." = "これはWebページで、ビデオファイルではありません。YouTubeのリンクを再生するには、yt-dlp(brew install yt-dlp)をインストールしてください。";
 "This needs a file macOS can play itself (MP4, MOV, M4V…)" = "macOS自体が再生できるファイル(MP4、MOV、M4Vなど)が必要です";
@@ -404,6 +410,7 @@
 "WAV and AIFF" = "WAVとAIFF";
 "Waiting for permission to use the microphone…" = "マイクの使用許可を待っています…";
 "Waveform of the recording" = "録音の波形";
+"Website:" = "ウェブサイト:";
 "Welcome to FFWD" = "FFWDへようこそ";
 "When FFWD opens" = "FFWD を開いたとき";
 "When a video opens" = "ビデオを開いたとき";

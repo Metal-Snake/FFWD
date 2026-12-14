@@ -99,7 +99,6 @@ if [[ -f $EXT/native/host.py ]]; then
   for f in FFWD-Firefox.xpi Firefox.zip Chrome; do [[ -e $EXT/build/$f ]] && cp -R "$EXT/build/$f" $APP/Contents/Resources/Extensions/; done
   [[ -f $EXT/LICENSE ]] && { printf '\n------------------------------------------------------------------------------\nFFWD browser extension (from Video Speed Controller): MIT licence\n------------------------------------------------------------------------------\n\n'; cat $EXT/LICENSE; } >> $APP/Contents/Resources/Licenses.txt
 fi
-cp Player/Credits.html $APP/Contents/Resources/                 # shown in the About box
 [[ -f Player/AppIcon.icns ]] && cp Player/AppIcon.icns $APP/Contents/Resources/
 cp -R Player/Localization/*.lproj $APP/Contents/Resources/     # interface languages (Localizable.strings; see Tools/extract-strings.py)
 LANGS=$(cd Player/Localization && for d in *.lproj; do printf '<string>%s</string>' "${d%.lproj}"; done)
@@ -112,8 +111,8 @@ cat > $APP/Contents/Info.plist <<PLIST
 <key>CFBundleIdentifier</key><string>com.amplifyinteractions.ffwd</string>
 <key>CFBundleExecutable</key><string>FFWD</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.5.3</string>
-<key>CFBundleVersion</key><string>34</string>
+<key>CFBundleShortVersionString</key><string>0.5.4</string>
+<key>CFBundleVersion</key><string>35</string>
 <key>NSHumanReadableCopyright</key><string>© AmplifyInteractions.com</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>LSMinimumSystemVersion</key><string>14.2</string>

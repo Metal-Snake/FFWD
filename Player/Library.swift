@@ -449,6 +449,8 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     /// For the menu bar, without making the Library just to ask.
     static var typingNow: Bool { ud.bool(forKey: openKey) && shared.isOpen && shared.typing }
     static func holdsNow(_ w: NSWindow) -> Bool { w is LibraryDrawer }
+    /// Open and sitting with this player (drawer or inside it): ⌘W then empties the player instead of closing it.
+    func isWith(_ wc: PlayerWindowController) -> Bool { isOpen && dockedIn === wc }
     /// The caret is in the search field. Only then do the player's keys step aside; with the list or the bare panel
     /// active, Space, ← and → and every other player key still work the video (owner, 2026-12-13). The list keeps
     /// ↑, ↓, Return and Delete for itself (`LibraryTable.keyDown`).

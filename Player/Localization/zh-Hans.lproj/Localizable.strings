@@ -122,6 +122,7 @@
 "Format" = "格式";
 "Format:" = "格式：";
 "Frame rate" = "帧率";
+"Full license texts: Help › %@" = "完整许可文本：帮助 › %@";
 "Full screen" = "全屏幕";
 "General" = "通用";
 "Gestures and Controls Off" = "手势和控制已关闭";
@@ -151,6 +152,7 @@
 "Larger Subtitles" = "放大字幕";
 "Last chapter" = "最后一章";
 "Leave full screen to use Picture in Picture" = "退出全屏幕以使用画中画";
+"License:" = "许可证：";
 "Look" = "外观";
 "Looking for subtitles…" = "正在查找字幕…";
 "Loop" = "循环播放";
@@ -163,6 +165,7 @@
 "MP3 can hold one or two channels; this recording has %d." = "MP3 只支持一个或两个声道；此录音有 %d 个声道。";
 "MP4 and M4V" = "MP4 和 M4V";
 "MPEG and DVD" = "MPEG 和 DVD";
+"Made by Amplify Interactions:" = "由 Amplify Interactions 制作：";
 "Makes the recording louder or quieter. Double-click the number to return to 0 dB." = "调高或调低录音音量。双击数字可恢复为 0 dB。";
 "Matroska and WebM" = "Matroska 和 WebM";
 "Medium" = "中";
@@ -324,6 +327,8 @@
 "Slower" = "更慢";
 "Smaller Subtitles" = "缩小字幕";
 "Sound from One App" = "单个 App 的声音";
+"Source code:" = "源代码：";
+"Source for FFmpeg, LAME and dav1d:" = "FFmpeg、LAME 和 dav1d 的源代码：";
 "Space to record" = "按 Space 录音";
 "Speed" = "速度";
 "Split" = "拆分";
@@ -364,6 +369,7 @@
 "There is nothing to save." = "没有可存储的内容。";
 "Thick" = "粗";
 "Thin" = "细";
+"Third-party source" = "第三方源代码";
 "This Mac's Opus encoder couldn't be set up." = "无法设置此 Mac 的 Opus 编码器。";
 "This is a web page, not a video file. Install yt-dlp (brew install yt-dlp) to play YouTube links." = "这是网页，不是视频文件。请安装 yt-dlp（brew install yt-dlp）以播放 YouTube 链接。";
 "This needs a file macOS can play itself (MP4, MOV, M4V…)" = "需要 macOS 自身可播放的文件（MP4、MOV、M4V…）";
@@ -404,6 +410,7 @@
 "WAV and AIFF" = "WAV 和 AIFF";
 "Waiting for permission to use the microphone…" = "正在等待使用麦克风的权限…";
 "Waveform of the recording" = "录音的波形";
+"Website:" = "网站：";
 "Welcome to FFWD" = "欢迎使用 FFWD";
 "When FFWD opens" = "打开 FFWD 时";
 "When a video opens" = "打开视频时";
