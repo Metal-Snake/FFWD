@@ -27,9 +27,9 @@ enum SubtitleStyle {
     }
     static var outlineColor: NSColor { get { color(outlineKey) ?? .black } set { store(newValue, outlineKey) } }
 
-    static var isDefault: Bool { textColor == nil && outlineWidth == 0 && ud.string(forKey: outlineKey) == nil && SubtitleSize.scale == 1 }
+    static var isDefault: Bool { textColor == nil && outlineWidth == 0 && ud.string(forKey: outlineKey) == nil && SubtitleSize.scale == 1 && SubtitlePosition.percent == SubtitlePosition.standard }
     static func reset() {
-        for k in [textKey, widthKey, outlineKey] { ud.removeObject(forKey: k) }
+        for k in [textKey, widthKey, outlineKey, SubtitlePosition.key] { ud.removeObject(forKey: k) }
         SubtitleSize.scale = 1                                  // posts `changed`
     }
 
@@ -49,6 +49,10 @@ final class SubtitlesPane: NSViewController {
     private let preview = NSTextField(labelWithString: L("The quick brown fox jumps over the lazy dog"))
     private let previewBack = NSTextField(labelWithString: "")
     private var previewScene: (CALayer, CALayer)?
+    private let position = NSSlider(value: 8, minValue: 0, maxValue: 30, target: nil, action: nil)
+    private var previewBottom: NSLayoutConstraint?
+    /// The preview stands for a player about 327 pt tall drawn at 0.6: the text sits where it would there.
+    private var previewLift: CGFloat { (SubtitlePosition.lift(in: 327) * 0.6).rounded() }
 
     override func viewDidLayout() {
         super.viewDidLayout()
@@ -79,7 +83,9 @@ final class SubtitlesPane: NSViewController {
         width.addItems(withTitles: [L("None"), L("Thin"), L("Medium"), L("Thick"), L("Heavy")])
         for c in [textWell, outlineWell] { c.colorWellStyle = .minimal; c.widthAnchor.constraint(equalToConstant: 24).isActive = true; c.heightAnchor.constraint(equalToConstant: 24).isActive = true }
         textWell.setAccessibilityLabel(L("Text colour")); outlineWell.setAccessibilityLabel(L("Outline colour"))
-        for c in [onCheck, prefer, size, systemText, width, resetButton] as [NSControl] { c.target = self; c.action = #selector(changed) }
+        for c in [onCheck, prefer, size, systemText, width, resetButton, position] as [NSControl] { c.target = self; c.action = #selector(changed) }
+        position.isContinuous = true; position.controlSize = .small; position.widthAnchor.constraint(equalToConstant: 200).isActive = true
+        position.setAccessibilityLabel(L("Subtitle position"))
         textWell.target = self; textWell.action = #selector(changed); outlineWell.target = self; outlineWell.action = #selector(changed)
         resetButton.action = #selector(resetAll)
 
@@ -103,7 +109,7 @@ final class SubtitlesPane: NSViewController {
         previewBox.addSubview(previewBack); previewBox.addSubview(preview)
         previewBox.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([previewBox.widthAnchor.constraint(equalToConstant: 520), previewBox.heightAnchor.constraint(equalToConstant: 196),
-                                     preview.centerXAnchor.constraint(equalTo: previewBox.centerXAnchor), preview.bottomAnchor.constraint(equalTo: previewBox.bottomAnchor, constant: -18),
+                                     preview.centerXAnchor.constraint(equalTo: previewBox.centerXAnchor), { let c = preview.bottomAnchor.constraint(equalTo: previewBox.bottomAnchor, constant: -previewLift); previewBottom = c; return c }(),
                                      preview.widthAnchor.constraint(lessThanOrEqualTo: previewBox.widthAnchor, constant: -16),
                                      previewBack.leadingAnchor.constraint(equalTo: preview.leadingAnchor), previewBack.trailingAnchor.constraint(equalTo: preview.trailingAnchor), previewBack.topAnchor.constraint(equalTo: preview.topAnchor), previewBack.bottomAnchor.constraint(equalTo: preview.bottomAnchor)])
 
@@ -116,7 +122,9 @@ final class SubtitlesPane: NSViewController {
         let outlineLabel = NSTextField(labelWithString: L("Outline:"))
         let lookLine = NSStackView(views: [row(L("Text:"), [textWell, systemText]), bar, outlineLabel, width, outlineWell])
         lookLine.spacing = 8; lookLine.setCustomSpacing(16, after: lookLine.arrangedSubviews[0]); lookLine.setCustomSpacing(16, after: bar)
-        let controls = NSStackView(views: [sizeRow, lookLine])
+        let lower = NSTextField(labelWithString: L("Lower")), higher = NSTextField(labelWithString: L("Higher"))
+        for l in [lower, higher] { l.font = .systemFont(ofSize: 11); l.textColor = .secondaryLabelColor }
+        let controls = NSStackView(views: [sizeRow, lookLine, row(L("Position:"), [lower, position, higher])])
         controls.orientation = .vertical; controls.alignment = .leading; controls.spacing = 12
         let stack = NSStackView(views: [heading(L("When a video opens")), onCheck, row(L("Prefer:"), [prefer]), hint,
                                         heading(L("Look")), controls, previewBox])
@@ -148,6 +156,8 @@ final class SubtitlesPane: NSViewController {
         outlineWell.color = SubtitleStyle.outlineColor
         outlineWell.isEnabled = SubtitleStyle.outlineWidth > 0
         resetButton.isEnabled = !SubtitleStyle.isDefault
+        if abs(position.doubleValue - Double(SubtitlePosition.percent)) > 0.01 { position.doubleValue = Double(SubtitlePosition.percent) }
+        previewBottom?.constant = -previewLift
         let fs = min(34, 18 * SubtitleSize.scale)                  // the frame is about 0.6 of a small player window: scaled with it
         let font = NSFont.systemFont(ofSize: fs, weight: .medium), text = preview.stringValue
         let para = NSMutableParagraphStyle(); para.alignment = .center
@@ -167,6 +177,7 @@ final class SubtitlesPane: NSViewController {
         if s === textWell { SubtitleStyle.textColor = textWell.color }
         if s === width { SubtitleStyle.outlineWidth = SubtitleStyle.outlineWidths[width.indexOfSelectedItem] }
         if s === outlineWell { SubtitleStyle.outlineColor = outlineWell.color }
+        if s === position { SubtitlePosition.percent = CGFloat(position.doubleValue.rounded()) }
         sync()
     }
     @objc private func resetAll() { SubtitleStyle.reset(); sync() }

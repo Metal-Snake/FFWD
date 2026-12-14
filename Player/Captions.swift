@@ -227,6 +227,22 @@ enum SubtitleSize {
     }
 }
 
+/// How high subtitles sit (owner, 2026-12-13: adjustable, and less far from the edge in a large window). `percent` (0…30,
+/// default 8, key `subtitleHeight`) is a share of the player's height, but height past 480 pt counts for a third only: a
+/// small window keeps the old place clear of the control bar, a large one no longer lifts them 130 pt.
+enum SubtitlePosition {
+    static let key = "subtitleHeight", standard: CGFloat = 8
+    static var percent: CGFloat {
+        get { UserDefaults.standard.object(forKey: key) == nil ? standard : min(30, max(0, CGFloat(UserDefaults.standard.double(forKey: key)))) }
+        set { UserDefaults.standard.set(Double(newValue), forKey: key); NotificationCenter.default.post(name: SubtitleSize.changed, object: nil) }
+    }
+    /// Points from the bottom edge to the text, in a player this tall.
+    static func lift(in height: CGFloat) -> CGFloat {
+        let h = height <= 480 ? height : 480 + (height - 480) * 0.35
+        return (18 + h * percent / 100).rounded()
+    }
+}
+
 /// Draws cue text over the video using the user's system caption style
 /// (System Settings › Accessibility › Captions).
 final class CaptionOverlay: NSView {
@@ -280,7 +296,7 @@ final class CaptionOverlay: NSView {
         picShown = nil; picInfo = nil; picLayer.contents = nil; picLayer.isHidden = true
     }
 
-    @objc private func styleChanged() { applyStyle(); shown = "\u{0}"; if let t = lastTime { update(time: t) } }
+    @objc private func styleChanged() { applyStyle(); shown = "\u{0}"; if let t = lastTime { update(time: t) }; needsLayout = true }
     private var lastTime: Double?
 
     var fontSizeForTest: CGFloat { fontSize }
@@ -394,7 +410,7 @@ final class CaptionOverlay: NSView {
         let size = label.sizeThatFits(NSSize(width: maxW, height: .greatestFiniteMagnitude))
         let w = min(maxW, size.width), h = size.height
         // Sit above the control bar; captions stay readable whether controls are up or not.
-        label.frame = NSRect(x: bounds.midX - w / 2, y: bounds.height * 0.08 + 18, width: w, height: h)
+        label.frame = NSRect(x: bounds.midX - w / 2, y: SubtitlePosition.lift(in: bounds.height), width: w, height: h)
         backdrop.frame = label.frame.insetBy(dx: -12, dy: -6)
         outlineLabel.preferredMaxLayoutWidth = label.preferredMaxLayoutWidth; outlineLabel.frame = label.frame
         placePicture()

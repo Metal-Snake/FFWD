@@ -138,6 +138,7 @@ enum MainMenu {
                   { add(aspect, rows(.customAspect)) },
                   { add(aspect, rows(.cycleAspect)) },
               ])
+              add(view, rows(.rotateRight, .rotateLeft))
               add(view, rows(.pictureInPicture, .airPlay))
               dynamic(view, "Stream Quality") },
             { add(view, rows(.toggleController, .pinControlBar, .toggleSeekWave, .togglePlaylist, .toggleInfo, .pinInfo)) },
@@ -322,7 +323,7 @@ extension AppDelegate: NSMenuDelegate {
                 return
             }
             switch menu.title {
-            case "Subtitles": view.fillSubtitlesMenu(menu)
+            case "Subtitles": view.fillSubtitlesMenu(menu, extras: false)
             case "Chapters": view.fillChaptersMenu(menu)
             case "Stream Quality": view.fillQualityMenu(menu)
             default: view.fillAudioMenu(menu)
@@ -407,7 +408,7 @@ extension AppDelegate: NSMenuDelegate {
         case .newRecording: newRecording(start: false)
         case .checkForUpdates: MainActor.assumeIsolated { Updater.shared.checkNow() }
         case .openURL: openURLPrompt()
-        case .showLibrary: Library.shared.toggle()
+        case .showLibrary: Library.shared.toggle(); DispatchQueue.main.async { _ = Library.tabIn() }   // opened: the caret is in its search field
         default: break
         }
     }
@@ -564,7 +565,7 @@ final class HelpWindow: NSWindowController {
             + "on an HDR screen bright highlights are fitted to what the screen can show. Vivid also shows standard video with the 2.4 curve films are graded for: deeper shadows and richer colour. Files macOS plays itself look the same either way (rotated, with built-in captions, web addresses, AirPlay).", attributes: b))
 
         heading("Audio Files")
-        paragraph(NSAttributedString(string: "An audio file shows its cover when it has one. Pointing at the seek bar shows the waveform around that moment in place of a picture, and ⌥-click on the seek bar (or View › Waveform Seek Bar) draws the bar itself as the file's waveform, filled as it plays. "
+        paragraph(NSAttributedString(string: "An audio file shows its cover when it has one. Pointing at the seek bar shows the waveform around that moment in place of a picture, and ⌥-click on the seek bar (or View › Waveform Seek Bar) draws the bar itself as the file's waveform, filled as it plays; a video with sound gets the same bar. Holding ⌥ while pointing at a video's seek bar shows the waveform there in place of the picture. "
             + "File › Edit Audio… (\(shortcutLabel(.editAudio))) opens the file in the recorder's editor: trim, split, delete, and a Volume slider for the selection, the clip under the playhead or the whole file "
             + "(up to +12 dB, down to Off). File › Export Audio As… (\(shortcutLabel(.exportAudio))) saves it as M4A, MP3, Ogg or WAV. Both work on a copy: the file itself is never changed, "
             + "and a save over it is refused. Sound with more than two channels is mixed to stereo there, and rates above 48 kHz are brought down to it.", attributes: b))

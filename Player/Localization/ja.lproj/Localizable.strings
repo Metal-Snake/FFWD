@@ -293,6 +293,7 @@
 "Saving screenshot…" = "スクリーンショットを保存中…";
 "Saving…" = "保存中…";
 "Scan" = "スキャン";
+"Search" = "検索";
 "Search Online Subtitles…" = "オンラインで字幕を検索…";
 "Search shortcuts" = "ショートカットを検索";
 "Seconds" = "秒";
@@ -354,7 +355,6 @@
 "The MP3 encoder couldn't be set up." = "MP3エンコーダを設定できませんでした。";
 "The MP3 encoder doesn't take this recording's format." = "MP3エンコーダはこの録音の形式に対応していません。";
 "The MP3 encoder stopped (error %d)." = "MP3エンコーダが停止しました(エラー%d)。";
-"The playlist shows when more than one video is open. Open a folder or several files." = "プレイリストは複数のビデオを開いたときに表示されます。フォルダか複数のファイルを開いてください。";
 "The quick brown fox jumps over the lazy dog" = "いろはにほへと ちりぬるを";
 "The recording stopped early: %@" = "録音が途中で停止しました: %@";
 "The recording stopped: %@" = "録音が停止しました: %@";

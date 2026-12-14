@@ -102,7 +102,10 @@ final class AudioPeaks: PreviewSource {
     }
 
     private static func read(_ me: AudioPeaks?) {
-        guard let url = me?.url, let (d, a) = FFAudioPlayback.open(url, audioIndex: me?.audioIndex), let dec = AudioDecoder(a) else { return }
+        guard let url = me?.url, let (d, a) = FFAudioPlayback.open(url, audioIndex: me?.audioIndex), let dec = AudioDecoder(a) else {
+            if let me { me.lock.lock(); me.finished = true; me.lock.unlock(); me.tell() }      // no sound FFmpeg can read: say so, the bar goes plain
+            return
+        }
         dec.reset(at: d.startSeconds)
         let per = dec.output.sampleRate / perSecond, chans = Int(dec.output.channelCount)
         var fill = 0.0, peak: Float = 0, fresh: [Float] = [], lastDraw = 0

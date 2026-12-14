@@ -293,6 +293,7 @@
 "Saving screenshot…" = "正在存储截图…";
 "Saving…" = "正在存储…";
 "Scan" = "扫描";
+"Search" = "搜索";
 "Search Online Subtitles…" = "搜索在线字幕…";
 "Search shortcuts" = "搜索快捷键";
 "Seconds" = "秒";
@@ -354,7 +355,6 @@
 "The MP3 encoder couldn't be set up." = "无法设置 MP3 编码器。";
 "The MP3 encoder doesn't take this recording's format." = "MP3 编码器不支持此录音的格式。";
 "The MP3 encoder stopped (error %d)." = "MP3 编码器已停止（错误 %d）。";
-"The playlist shows when more than one video is open. Open a folder or several files." = "打开多个视频时才会显示播放列表。请打开一个文件夹或多个文件。";
 "The quick brown fox jumps over the lazy dog" = "敏捷的棕色狐狸跳过了懒狗";
 "The recording stopped early: %@" = "录音提前停止：%@";
 "The recording stopped: %@" = "录音已停止：%@";

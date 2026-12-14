@@ -24,6 +24,7 @@ enum ShortcutAction: String, CaseIterable, Codable {
     case editAudio, exportAudio
     case toggleSeekWave
     case showLibrary
+    case rotateRight, rotateLeft
 
     var title: String {
         switch self {
@@ -59,6 +60,8 @@ enum ShortcutAction: String, CaseIterable, Codable {
         case .splitRecording: return "Split recording"
         case .checkForUpdates: return "Check for updates"
         case .showLibrary: return "Library"
+        case .rotateRight: return "Rotate clockwise"
+        case .rotateLeft: return "Rotate counterclockwise"
         case .cycleAudioTrack: return "Next audio track"
         case .audioDelayEarlier: return "Audio earlier"
         case .audioDelayLater: return "Audio later"
@@ -152,6 +155,8 @@ enum ShortcutAction: String, CaseIterable, Codable {
 
     /// View › Library (the migration to version 16 adds it).
     var addedInLibrary: Bool { self == .showLibrary }
+    /// View › Rotate Clockwise / Counterclockwise (the migration to version 17 adds them).
+    var addedInRotate: Bool { self == .rotateRight || self == .rotateLeft }
 
     /// The commands of the audio recorder window.
     var isRecorder: Bool { self == .trimRecording || self == .splitRecording }
@@ -251,6 +256,7 @@ final class Shortcuts {
             row(.cycleSubtitles, "c", shift), row(.subtitlesLarger, "="), row(.subtitlesSmaller, "-"), row(.resetSubtitleSize, "0"),
             row(.checkForUpdates, ""),                 // no default key: the row only puts the command in the table, where a key can be added
             row(.showLibrary, "l", cmd),
+            row(.rotateRight, "r", cmd | shift), row(.rotateLeft, "l", cmd | shift),       // QuickTime Player's keys
         ]
     }()
 
@@ -273,7 +279,7 @@ final class Shortcuts {
     /// The keys the table had of its own before 0.2.10 (plus C and ?, new then). Every other default key was built
     /// into the player until the table took them over.
     /// The table version the last migration step brings a saved table to; a fresh table starts there.
-    private static let currentVersion = 16
+    private static let currentVersion = 17
 
     private static let tableOnlyKeys: Set<String> = ["v", "a", "s", "z", "x", "d", "r", "c", "?"]
 
@@ -348,6 +354,8 @@ final class Shortcuts {
             step(15) { merged in Shortcuts.addNewCommands(to: &merged) { $0.addedInSeekWave } }
             // Version 16: View › Library, added once: on ⌘L where that is free, else with no key
             step(16) { merged in Shortcuts.addNewCommands(to: &merged) { $0.addedInLibrary } }
+            // Version 17 (owner 2026-12-13): Rotate Clockwise and Counterclockwise, on ⇧⌘R and ⇧⌘L where those are free
+            step(17) { merged in Shortcuts.addNewCommands(to: &merged) { $0.addedInRotate } }
         } else {
             items = Shortcuts.defaults
             ud.set(Self.currentVersion, forKey: "shortcutsVersion")
@@ -460,6 +468,8 @@ final class Shortcuts {
         case .resetAspect: return L("Default Aspect Ratio")
         case .checkForUpdates: return L("Check for Updates…")
         case .showLibrary: return L("Library")
+        case .rotateRight: return L("Rotate Clockwise")
+        case .rotateLeft: return L("Rotate Counterclockwise")
         }
     }
 
@@ -582,6 +592,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         if n >= 0, n < tabs.tabViewItems.count { select(tab: n) }
     }
     var pageForTest: Int { tabs.selectedTabViewItemIndex }
+    var showsAppearance: Bool { let i = tabs.selectedTabViewItemIndex; return tabs.tabViewItems.indices.contains(i) && tabs.tabViewItems[i].viewController === appearanceVC }
     func select(tab: Int) { tabs.selectedTabViewItemIndex = tab; pages.selectedSegment = tab; pageChanged() }
     @objc private func pagePicked() { tabs.selectedTabViewItemIndex = pages.selectedSegment }   // the tab controller then calls pageChanged
     private let pages = NSSegmentedControl()
@@ -850,6 +861,8 @@ private final class SettingsWindow: NSWindow {
     override func keyDown(with e: NSEvent) {
         let plain = e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
         if plain, e.keyCode == 123 || e.keyCode == 124 { (windowController as? SettingsWindowController)?.step(page: e.keyCode == 123 ? -1 : 1) }
+        // Next Picture Mode's key (⇧H unless changed) also works on the Appearance page, where its menu and sliders follow (owner, 2026-12-13)
+        else if (windowController as? SettingsWindowController)?.showsAppearance == true, Shortcuts.shared.match(e)?.action == .toggleHDRMode { Picture.next() }
         else { super.keyDown(with: e) }
     }
 }

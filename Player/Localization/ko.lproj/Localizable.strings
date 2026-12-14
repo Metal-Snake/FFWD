@@ -293,6 +293,7 @@
 "Saving screenshot…" = "스크린샷 저장 중…";
 "Saving…" = "저장 중…";
 "Scan" = "스캔";
+"Search" = "검색";
 "Search Online Subtitles…" = "온라인 자막 검색…";
 "Search shortcuts" = "단축키 검색";
 "Seconds" = "초";
@@ -354,7 +355,6 @@
 "The MP3 encoder couldn't be set up." = "MP3 인코더를 설정할 수 없습니다.";
 "The MP3 encoder doesn't take this recording's format." = "MP3 인코더가 이 녹음의 형식을 지원하지 않습니다.";
 "The MP3 encoder stopped (error %d)." = "MP3 인코더가 중단되었습니다(오류 %d).";
-"The playlist shows when more than one video is open. Open a folder or several files." = "재생 목록은 동영상을 두 개 이상 열었을 때 나타납니다. 폴더나 여러 파일을 여세요.";
 "The quick brown fox jumps over the lazy dog" = "다람쥐 헌 쳇바퀴에 타고파";
 "The recording stopped early: %@" = "녹음이 일찍 중단되었습니다: %@";
 "The recording stopped: %@" = "녹음이 중단되었습니다: %@";

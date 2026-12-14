@@ -176,7 +176,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         present(PlayerWindowController(url: url))
     }
 
+    /// ⌘, a second time closes Settings when it is in front; behind another window it comes forward (owner, 2026-12-13).
     @objc func showSettings() {
+        if SettingsWindowController.shared.isWindowLoaded, let w = SettingsWindowController.shared.window, w.isVisible, w.isKeyWindow { w.performClose(nil); return }
         SettingsWindowController.shared.reload()
         SettingsWindowController.shared.showWindow(nil)
         SettingsWindowController.shared.window?.makeKeyAndOrderFront(nil)
@@ -273,7 +275,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// The Library's panel, slid out of one of this window's edges (nil: slid away). `Library` owns the panel.
-    func dockLibrary(_ v: NSView?, at edge: Library.Place) { host.dock(v, at: edge); if v != nil { view.reveal() } }
+    func dockLibrary(_ v: NSView?, at edge: Library.Place, animated: Bool = true) { host.dock(v, at: edge, animated: animated); if v != nil { view.reveal() } }
 
     private func showPrompt() {
         let p = OpenPrompt()
@@ -285,6 +287,23 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         host.addSubview(p, positioned: .above, relativeTo: view)
         p.fit()
         prompt = p
+        // Until a video is opened the window is the Library drawer's see-through dark material, not plain black (owner,
+        // 2026-12-13): the two sit side by side. The player view's own black goes clear for as long; `show` puts it back.
+        let e = NSVisualEffectView(frame: host.bounds)
+        e.appearance = NSAppearance(named: .darkAqua)
+        e.material = .hudWindow; e.blendingMode = .behindWindow; e.state = .active
+        e.autoresizingMask = [.width, .height]
+        host.addSubview(e, positioned: .below, relativeTo: view)
+        backdrop = e
+        view.layer?.backgroundColor = NSColor.clear.cgColor
+        window?.isOpaque = false; window?.backgroundColor = .clear
+    }
+    private(set) var backdrop: NSVisualEffectView?
+    private func dropBackdrop() {
+        guard let e = backdrop else { return }
+        e.removeFromSuperview(); backdrop = nil
+        view.layer?.backgroundColor = NSColor.black.cgColor
+        window?.isOpaque = true; window?.backgroundColor = .black
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -393,7 +412,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func togglePlaylist() {
-        guard items.count > 1 else { view.announce(L("The playlist shows when more than one video is open. Open a folder or several files.")); return }
+        guard items.count > 1 else { view.announce(L("No playlist: only one video is open")); return }
         list.isHidden.toggle()
         host.needsLayout = true
         updateMenuKeys()
@@ -404,7 +423,17 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     func handleDrop(_ urls: [URL]) {
         let subs = urls.filter { CaptionParser.sidecarExtensions.contains($0.pathExtension.lowercased()) }
         if !subs.isEmpty, subs.count == urls.count { if !isEmpty { view.addSubtitleFiles(subs) }; return }
-        replace(with: urls)
+        // dropped together with videos, subtitle files and other non-media (pictures, text, .nfo) stay out of the playlist
+        // (owner, 2026-12-13); a folder is still read for its videos, and a file of an unknown kind is still tried
+        replace(with: urls.filter { u in
+            if subs.contains(u) { return false }
+            // Finder's custom-icon file ("Icon\r": no data, only a resource fork), other hidden files and empty files are never media
+            let v = try? u.resourceValues(forKeys: [.isHiddenKey, .isRegularFileKey, .fileSizeKey])
+            if u.lastPathComponent == "Icon\r" || u.lastPathComponent.hasPrefix(".") || v?.isHidden == true { return false }
+            if v?.isRegularFile == true, v?.fileSize == 0 { return false }
+            guard let t = UTType(filenameExtension: u.pathExtension.lowercased()) else { return true }
+            return !(t.conforms(to: .image) || t.conforms(to: .text) || t.conforms(to: .pdf) || t.conforms(to: .archive)) || Playlist.extraExtensions.contains(u.pathExtension.lowercased())
+        })
     }
 
     /// Files or folders dropped on the window become its playlist.
@@ -419,6 +448,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     func show(_ found: [URL]) {
         guard !found.isEmpty else { return }
         prompt?.removeFromSuperview(); prompt = nil
+        dropBackdrop()
         if window?.minSize == PlayerSize.blankMinimum { window?.minSize = NSSize(width: 200, height: 112) }
         items = found
         list.set(items, current: 0)
@@ -676,13 +706,14 @@ final class PlayerHost: NSView {
     private var libraryEdge = Library.Place.left
     private var listShown: Bool { list?.isHidden == false }
 
-    /// Where the Library sits: clear of the title bar and the control bar like the playlist, beside it on the left.
+    /// Where the Library sits: clear of the title bar and the control bar like the playlist, which goes to its right when both are on the left.
     private func libraryFrame(_ edge: Library.Place) -> NSRect {
         let top: CGFloat = 40, bottom: CGFloat = 76, h = max(120, bounds.height - top - bottom)
-        if edge == .bottom { let bh = min(260, max(120, h * 0.6)); return NSRect(x: 12, y: bottom, width: bounds.width - 24, height: bh) }
+        // along the bottom it sits 12 pt lower, nearer the timeline (owner, 2026-12-13)
+        if edge == .bottom { let bh = min(260, max(120, h * 0.6)); return NSRect(x: 12, y: bottom - 12, width: bounds.width - 24, height: bh) }
         let beside = edge == .left && listShown ? min(PlaylistPanel.width, bounds.width * 0.4) + 8 : 0
         let w = min(340, max(200, bounds.width * 0.45 - beside))
-        return NSRect(x: edge == .left ? 12 + beside : bounds.width - 12 - w, y: bottom, width: w, height: h)
+        return NSRect(x: edge == .left ? 12 : bounds.width - 12 - w, y: bottom, width: w, height: h)   // on the left the playlist moves over, to its right (owner, 2026-12-13)
     }
     /// The same place, just outside the window's edge: where the panel slides in from and out to.
     private func libraryAway(_ edge: Library.Place) -> NSRect {
@@ -690,10 +721,11 @@ final class PlayerHost: NSView {
         switch edge { case .bottom: r.origin.y = -r.height; case .right: r.origin.x = bounds.width; default: r.origin.x = -r.width }
         return r
     }
-    func dock(_ v: NSView?, at edge: Library.Place) {
+    func dock(_ v: NSView?, at edge: Library.Place, animated: Bool = true) {
         guard let v else {
             guard let old = library else { return }
-            library = nil
+            library = nil; slideFrom = nil; slideTimer?.invalidate(); slideTimer = nil; needsLayout = true
+            guard animated else { return }             // the Library moves it to another window itself
             NSAnimationContext.runAnimationGroup({ $0.duration = Motion.d(0.22); $0.timingFunction = CAMediaTimingFunction(name: .easeIn)
                 old.animator().frame = libraryAway(libraryEdge) }, completionHandler: { [weak self, weak old] in
                 if let old, old.superview === self, self?.library !== old { old.removeFromSuperview() } })
@@ -705,10 +737,33 @@ final class PlayerHost: NSView {
             v.autoresizingMask = []
             if fresh { v.removeFromSuperview(); addSubview(v, positioned: .above, relativeTo: nil) }
             v.alphaValue = 1
-            v.frame = libraryAway(edge)
-            NSAnimationContext.runAnimationGroup { $0.duration = Motion.d(0.28); $0.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                v.animator().frame = libraryFrame(edge) }
+            v.layer?.removeAllAnimations()
+            // The slide is worked out per frame from the window as it is then (`slid`), not handed to an animation: the
+            // panel often comes inside because the window is growing, and an animation aimed at the size it had when it
+            // started left the panel in the middle of the picture (owner's recording, 2026-12-13).
+            slideFrom = animated && Motion.d(0.28) > 0 ? CACurrentMediaTime() : nil
+            needsLayout = true                                  // the playlist makes room
+            v.frame = slid(edge)
+            slideTimer?.invalidate(); slideTimer = nil
+            if slideFrom != nil {
+                let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] t in
+                    guard let self, let lib = self.library, self.slideFrom != nil else { t.invalidate(); return }
+                    lib.frame = self.slid(self.libraryEdge)
+                    if self.slideFrom == nil { t.invalidate(); self.slideTimer = nil }
+                }
+                RunLoop.main.add(t, forMode: .common); slideTimer = t
+            }
         } else { needsLayout = true }
+    }
+    private var slideFrom: CFTimeInterval?, slideTimer: Timer?
+    /// Where the panel is now: on its way in from just outside its edge, or in place.
+    private func slid(_ edge: Library.Place) -> NSRect {
+        let to = libraryFrame(edge)
+        guard let t0 = slideFrom else { return to }
+        let t = min(1, (CACurrentMediaTime() - t0) / Motion.d(0.28))
+        if t >= 1 { slideFrom = nil; return to }
+        let e = CGFloat(1 - pow(1 - t, 3)), from = libraryAway(edge)
+        return NSRect(x: from.minX + (to.minX - from.minX) * e, y: from.minY + (to.minY - from.minY) * e, width: to.width, height: to.height)
     }
 
     override init(frame: NSRect) {
@@ -720,11 +775,12 @@ final class PlayerHost: NSView {
     override func layout() {
         super.layout()
         // top left, clear of the title bar above and the control bar below (file info goes top right)
-        if let library { library.frame = libraryFrame(libraryEdge) }
+        if let library { library.frame = slid(libraryEdge) }
         guard let list else { return }
         let w = min(PlaylistPanel.width, bounds.width * 0.4)
         let h = max(60, list.fittingHeight(bounds.height - 76 - 40))
-        list.frame = NSRect(x: 12, y: bounds.height - 40 - h, width: w, height: h)
+        let x = library != nil && libraryEdge == .left ? libraryFrame(.left).maxX + 8 : 12        // right of a Library lying inside on the left
+        list.frame = NSRect(x: x, y: bounds.height - 40 - h, width: min(w, max(120, bounds.width - x - 12)), height: h)
     }
 
     private func urls(_ info: NSDraggingInfo) -> [URL] {
@@ -732,6 +788,8 @@ final class PlayerHost: NSView {
     }
     /// Pinch on the blank window (no PlayerView to take it): resize about the centre, never under the blank minimum.
     override func magnify(with e: NSEvent) {
+        // with a video open a pinch that lands here came up from something lying over it (the Library): the player's
+        if let v = subviews.lazy.compactMap({ $0 as? PlayerView }).first { v.magnify(with: e); return }
         guard let w = window, !w.styleMask.contains(.fullScreen), let screen = w.screen?.visibleFrame, e.magnification != 0 else { return }
         let f = w.frame, aspect = f.width / max(1, f.height)
         var width = min(max(f.width * (1 + e.magnification), w.minSize.width, PlayerSize.blankMinimum.width), screen.width)
@@ -748,6 +806,32 @@ final class PlayerHost: NSView {
         guard !u.isEmpty else { return false }
         onDrop?(u)
         return true
+    }
+}
+
+/// A control-bar button that also takes a drag: past 4 pt the press becomes a drag locked to the way it set out, and
+/// `onStep` is called once per `stride` points moved (+1 right or up, −1 left or down). A press that never moves that
+/// far is the plain click.
+final class DragButton: NSButton {
+    var onStep: ((_ sideways: Bool, _ by: Int) -> Void)?
+    var stride: CGFloat = 8
+    override func mouseDown(with e: NSEvent) {
+        guard onStep != nil, isEnabled, let w = window else { super.mouseDown(with: e); return }
+        let start = e.locationInWindow
+        var sideways: Bool?, done = 0
+        highlight(true)
+        while let n = w.nextEvent(matching: [.leftMouseUp, .leftMouseDragged]) {
+            let p = n.locationInWindow, dx = p.x - start.x, dy = p.y - start.y
+            if n.type == .leftMouseUp {
+                highlight(false)
+                if sideways == nil, bounds.insetBy(dx: -4, dy: -4).contains(convert(p, from: nil)) { sendAction(action, to: target) }
+                return
+            }
+            if sideways == nil, max(abs(dx), abs(dy)) > 4 { sideways = abs(dx) >= abs(dy); highlight(false) }
+            guard let sideways else { continue }
+            let want = Int(((sideways ? dx : dy) / stride).rounded(.towardZero))
+            while done != want { let by = want > done ? 1 : -1; done += by; onStep?(sideways, by) }
+        }
     }
 }
 
@@ -1001,6 +1085,16 @@ final class PlayerView: NSView {
         controls.setRate(rate)        // before any video loads too (a blank player would show the bare word "Button")
         controls.onRate = { [weak self] v in self?.showSpeedMenu(from: v) }
         controls.onCaptions = { [weak self] v in self?.captionsTapped(v) }
+        // dragging on the speed figure steps the speed; on the subtitles button, sideways moves the subtitles lower or higher
+        // and up or down steps their size (owner, 2026-12-13)
+        controls.onRateDrag = { [weak self] by in if by > 0 { self?.faster() } else { self?.slower() } }
+        controls.onCaptionDrag = { [weak self] sideways, by in
+            guard let self else { return }
+            if sideways {
+                SubtitlePosition.percent = min(30, max(0, SubtitlePosition.percent + CGFloat(by)))
+                self.flash(self.hud, String(format: L("Subtitle position %d%%"), Int(SubtitlePosition.percent)))
+            } else if by > 0 { self.largerSubtitles(nil) } else { self.smallerSubtitles(nil) }
+        }
         controls.onQuality = { [weak self] v in self?.showQualityMenu(from: v) }
         controls.onAirPlay = { [weak self] in self?.showAirPlay() }
         controls.onFullScreen = { [weak self] in self?.goFullScreen() }
@@ -1103,12 +1197,14 @@ final class PlayerView: NSView {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         // bounds and position, not frame: the layers may carry the picture zoom's transform
         let mid = CGPoint(x: bounds.midX, y: bounds.midY)
-        videoHost.bounds = bounds; videoHost.position = mid
+        // turned a quarter, the picture's layers are as wide as the view is tall; their transform turns them back into it
+        let turned = quarter % 2 == 1 ? CGRect(x: 0, y: 0, width: bounds.height, height: bounds.width) : bounds
+        videoHost.bounds = turned; videoHost.position = mid
         backend?.layer.frame = videoHost.bounds
-        scrubLayer.bounds = bounds; scrubLayer.position = mid
-        if pictureZoom > 1 { setPictureZoom(pictureZoom, pan: picturePan) }
+        scrubLayer.bounds = turned; scrubLayer.position = mid
+        if pictureZoom > 1 { setPictureZoom(pictureZoom, pan: picturePan) } else if quarter != 0 { applyPictureZoom() }
         applyVideoFit()
-        soundArt.frame = videoHost.bounds
+        soundArt.frame = bounds
         CATransaction.commit()
         controls.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 64)
         let hw = hud.frame.width > 0 ? hud.frame.width : 100
@@ -1297,7 +1393,7 @@ final class PlayerView: NSView {
             captionOverlay.delay = subtitleDelay
             if audioDelay != 0, backend.supportsAudioDelay { backend.setAudioDelay(audioDelay) }
             controls.setVolume(backend.volume, muted: backend.isMuted)
-            if size.width > 0, size.height > 0 { previewBubble.aspect = size.width / size.height }
+            if size.width > 0, size.height > 0 { pictureAspect = size.width / size.height; previewBubble.aspect = pictureAspect }
             tick()
             controls.setRate(rate)
             backend.setRate(rate)
@@ -1410,15 +1506,23 @@ final class PlayerView: NSView {
     }
     /// The seek bar as this file's waveform, or the plain bar again (`SeekWave.on`; only a file with an `AudioPeaks`).
     private func applySeekWave() {
-        guard let peaks = previewSource as? AudioPeaks else { return }
+        // a video with sound too (owner, 2026-12-13): its sound is read once by a reader of its own, only while the setting is on
+        if !(previewSource is AudioPeaks), videoPeaks == nil, SeekWave.on, canWave, let u = loadedURL { videoPeaks = AudioPeaks(url: u, audioIndex: startAudio) }
+        guard let peaks = (previewSource as? AudioPeaks) ?? videoPeaks else { return }
         let bar = controls.scrubber
         guard SeekWave.on, duration > 0 else { peaks.watch(nil); bar.wave = nil; return }
         bar.waveLength = max(1, Int(duration * AudioPeaks.perSecond)); bar.wave = bar.wave ?? []
-        peaks.watch { [weak self] bins, _ in guard let self, !self.tornDown, SeekWave.on else { return }; self.controls.scrubber.wave = bins }
+        peaks.watch { [weak self] bins, done in
+            guard let self, !self.tornDown, SeekWave.on else { return }
+            self.controls.scrubber.wave = done && bins.isEmpty ? nil : bins            // no sound in it after all: the plain bar
+        }
     }
-    /// ⌥-click on the seek bar and View › Waveform Seek Bar. Kept for every audio file; a video's bar stays a bar.
+    private var videoPeaks: AudioPeaks?, waveTried = false
+    /// A file of the user's own that is open; whether it has sound shows when the reading starts.
+    private var canWave: Bool { previewSource is AudioPeaks || (backend != nil && !isRemote && loadedURL != nil) }
+    /// ⌥-click on the seek bar and View › Waveform Seek Bar. One setting for audio files and videos with sound; not for web video.
     func toggleSeekWave() {
-        guard previewSource is AudioPeaks else { flash(hud, L("The waveform seek bar is for audio files"), width: 340); return }
+        guard canWave else { flash(hud, L("The waveform seek bar needs a file with sound"), width: 360); return }
         SeekWave.on.toggle()
         flash(hud, SeekWave.on ? L("Seek bar: Waveform") : L("Seek bar: Plain"))
     }
@@ -1432,6 +1536,7 @@ final class PlayerView: NSView {
     private func tick() {
         inTick = true; defer { inTick = false }
         applyVideoFit()                                       // a native player that woke from its suspend has a fresh layer
+        if !waveTried, backend != nil, duration > 0 { waveTried = true; applySeekWave() }   // a video opened with the waveform seek bar on
         if CACurrentMediaTime() - lastSaved > 5, backend?.isPlaying == true { savePosition(now: false) }
         if target == nil || trimmed, let b = backend {
             let t = trimmed ? shownSeconds : b.currentSeconds
@@ -1517,7 +1622,7 @@ final class PlayerView: NSView {
         NowPlaying.shared.release(self)
         infoTask?.cancel()
         engine?.stop()
-        (previewSource as? AudioPeaks)?.stop()
+        (previewSource as? AudioPeaks)?.stop(); videoPeaks?.stop()
         clock?.invalidate()
         backend?.teardown()
         if let p = inheritedPlayer { inheritedPlayer = nil; p.replaceCurrentItem(with: nil) }   // chosen while paused and never played
@@ -1896,10 +2001,25 @@ final class PlayerView: NSView {
 
     // MARK: timeline preview
 
+    private var hoverAt: Double?, hoverWave = false, pictureAspect: CGFloat = 16 / 9
+    /// ⌥ pressed or let go while the pointer rests on the bar: the bubble changes at once.
+    override func flagsChanged(with e: NSEvent) {
+        if let f = hoverAt, !dragging, hoverWave != e.modifierFlags.contains(.option) { preview(at: f) }
+        super.flagsChanged(with: e)
+    }
+
     /// Hovering or dragging on the seek bar: the time there and the keyframe at or before it.
     private func preview(at f: Double?) {
+        hoverAt = f
         guard let f, duration > 0, controls.alphaValue > 0 || dragging else { previewBubble.show(false); return }
-        engine?.warm()
+        // ⌥ held over a video's bar: the sound around the pointer, as an audio file shows it (owner, 2026-12-13)
+        let wave = !(previewSource is AudioPeaks) && !dragging && canWave && NSEvent.modifierFlags.contains(.option)
+        if wave, videoPeaks == nil, let u = loadedURL { videoPeaks = AudioPeaks(url: u, audioIndex: startAudio) }
+        if wave != hoverWave {
+            hoverWave = wave
+            previewBubble.aspect = wave ? 3 : pictureAspect; previewBubble.setPicture(nil, key: -1)
+        }
+        if !wave { engine?.warm() }
         let t = f * duration
         previewBubble.setTime(ControlBar.fmt(t))
         let bar = convert(controls.scrubber.bounds, from: controls.scrubber)
@@ -1907,10 +2027,10 @@ final class PlayerView: NSView {
         let cx = bar.minX + controls.scrubber.x(at: f)
         previewBubble.frame = NSRect(x: max(8, min(bounds.width - w - 8, cx - w / 2)), y: bar.maxY + 6, width: w, height: h)
         previewBubble.show(true)
-        guard let th = previewSource, ffDrag == nil else { return }      // an FFmpeg drag fills the bubble with its own pictures
+        guard let th = wave ? videoPeaks : previewSource, ffDrag == nil else { return }      // an FFmpeg drag fills the bubble with its own pictures
         th.spacing = dragging ? 0.08 : 0          // leave the decoder to the main picture while dragging
         th.request(seconds: t) { [weak self] img, k in
-            guard let self, self.previewBubble.alphaValue > 0 else { return }
+            guard let self, self.previewBubble.alphaValue > 0, self.hoverWave == wave else { return }
             self.previewBubble.setPicture(img, key: k)
         }
     }
@@ -1999,7 +2119,9 @@ final class PlayerView: NSView {
         }
     }
 
-    func fillSubtitlesMenu(_ menu: NSMenu) {
+    /// `extras`: Add Subtitle File… and the three size commands, for the subtitles button's menu. The menu bar's Subtitles
+    /// submenu leaves them out: File and View already list them (owner, 2026-12-13: they showed twice).
+    func fillSubtitlesMenu(_ menu: NSMenu, extras: Bool = true) {
         let off = menu.addItem(withTitle: L("Off"), action: #selector(chooseCaption(_:)), keyEquivalent: "")
         off.tag = -1
         off.state = captionChoice == nil ? .on : .off
@@ -2010,6 +2132,7 @@ final class PlayerView: NSView {
             it.state = captionChoice == i ? .on : .off
             if case .unsupported = src { it.isEnabled = false; it.action = nil }
         }
+        guard extras else { return }
         menu.addItem(.separator())
         menu.addItem(withTitle: L("Add Subtitle File…"), action: #selector(addSubtitleFile(_:)), keyEquivalent: "")
         menu.addItem(.separator())
@@ -2152,7 +2275,7 @@ final class PlayerView: NSView {
     /// loop stays when it is the same file again (an audio-track change), not for another video.
     func carry(from old: PlayerView, loop: Bool) {
         controlsPinned = old.controlsPinned; infoPinned = old.infoPinned
-        if loop { abA = old.abA; abB = old.abB; aspect = old.aspect }      // reopened: the same video, so the same picture shape
+        if loop { abA = old.abA; abB = old.abB; aspect = old.aspect; quarter = old.quarter }      // reopened: the same video, so the same picture shape
     }
 
     private func applyChapterMarks() {
@@ -2491,7 +2614,7 @@ final class PlayerView: NSView {
 
     /// Titles follow state; items without ⌘ only fire for the key player window (so typing elsewhere is safe).
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        if !item.keyEquivalent.isEmpty, !item.keyEquivalentModifierMask.contains(.command), window != NSApp.keyWindow { return false }
+        if !item.keyEquivalent.isEmpty, !item.keyEquivalentModifierMask.contains(.command), window != NSApp.keyWindow || Library.focused(in: window) { return false }
         if let c = item.representedObject as? Command {
             switch c.action {
             case .playPause:
@@ -2510,7 +2633,7 @@ final class PlayerView: NSView {
                 return loadedURL != nil
             case .pinInfo: item.title = infoPinned ? L("Unpin Info") : L("Pin Info"); return loadedURL != nil
             case .pinControlBar: item.title = controlsPinned ? L("Unpin Controls") : L("Pin Controls"); return true
-            case .toggleSeekWave: item.state = SeekWave.on ? .on : .off; return previewSource is AudioPeaks
+            case .toggleSeekWave: item.state = SeekWave.on ? .on : .off; return canWave
             case .videoFit: item.title = videoFit.menuTitle; return backend != nil
             case .toggleHDRMode: item.title = L("Next Picture Mode"); item.state = .off; return true   // a verb, as the HIG asks of toggled items ("Default" alone read as a state)
             case .cycleAspect, .customAspect: if c.action == .customAspect { item.state = aspect.map { !AspectRatio.isPreset($0) } == true ? .on : .off }; return backend != nil && videoSize.width > 0
@@ -2594,6 +2717,8 @@ final class PlayerView: NSView {
         case .zoomOut: zoomStep(in: false)
         case .zoomReset: if pictureZoom > 1.001 { setPictureZoom(1, pan: .zero) } else { flash(hud, L("Whole picture")) }
         case .cycleAspect: cycleAspect()
+        case .rotateRight: rotate(by: 1)
+        case .rotateLeft: rotate(by: -1)
         case .setAspect: setAspect(Double(v))
         case .customAspect: askCustomAspect()
         case .resetAspect: setAspect(nil)
@@ -2648,6 +2773,7 @@ final class PlayerView: NSView {
             return
         }
         if e.keyCode == 53 { if window?.styleMask.contains(.fullScreen) == true { window?.toggleFullScreen(nil) } }
+        else if e.keyCode == 48, Library.tabIn() {}      // Tab with the Library open: its search field (a Tab row of the table wins, above)
         else { super.keyDown(with: e) }
     }
 
@@ -2721,11 +2847,12 @@ final class PlayerView: NSView {
     /// brings it back to the whole picture, and the next pinch sizes the window again (owner 2026-12-12).
     override func magnify(with e: NSEvent) {
         if gesturesLocked { return }
-        if e.phase == .began || e.phase == .mayBegin { pinchZoomsPicture = !inPiP && backend != nil && (pictureZoom > 1.001 || windowAtMax) }
-        // pinching in with the picture back at its whole size shrinks the window again, in the same gesture or a new one (owner 2026-12-12:
-        // once zoomed and back, pinch could no longer shrink a window that filled the screen)
-        if pinchZoomsPicture, e.magnification < 0, pictureZoom <= 1.001 { pinchZoomsPicture = false }
-        if pinchZoomsPicture { zoomPicture(by: e.magnification, at: convert(e.locationInWindow, from: nil)) }
+        if e.phase == .began || e.phase == .mayBegin { pinchZoomsPicture = !inPiP && backend != nil && (pictureZoom > 1.001 || windowAtMax); pinchBeganZoomed = pictureZoom > 1.001 }
+        // One gesture, one stage (owner, 2026-12-13): a spread that grows the window to the screen stops there and the next
+        // spread zooms the picture; a pinch that brings a zoomed picture back to whole stops there and the next shrinks the window.
+        // A pinch that starts with the picture whole on a window at the screen's size shrinks the window (2026-12-12: it could not).
+        if pinchZoomsPicture, !pinchBeganZoomed, e.magnification < 0, pictureZoom <= 1.001 { pinchZoomsPicture = false }
+        if pinchZoomsPicture { zoomPicture(by: e.magnification, at: convert(e.locationInWindow, from: nil)); if pictureZoom > 1.001 { pinchBeganZoomed = true } }
         else { zoomWindow(by: e.magnification) }
     }
     /// ⌘= / ⌘-: what a pinch does, a step at a time. Bigger grows the window until it fills the screen, then zooms into the
@@ -2774,6 +2901,7 @@ final class PlayerView: NSView {
     override func smartMagnify(with e: NSEvent) { if pictureZoom > 1.001 { setPictureZoom(1, pan: .zero) } else { super.smartMagnify(with: e) } }
 
     private var pinchZoomsPicture = false
+    private var pinchBeganZoomed = false
     private(set) var pictureZoom: CGFloat = 1
     private var picturePan = CGPoint.zero
     /// The window can't grow any further: full screen, or as wide or as tall as the screen allows.
@@ -2800,8 +2928,9 @@ final class PlayerView: NSView {
         applyPictureZoom()
     }
     private func applyPictureZoom() {
-        let t = pictureZoom == 1 ? CATransform3DIdentity
+        var t = pictureZoom == 1 ? CATransform3DIdentity
             : CATransform3DConcat(CATransform3DMakeScale(pictureZoom, pictureZoom, 1), CATransform3DMakeTranslation(picturePan.x, picturePan.y, 0))
+        if quarter != 0 { t = CATransform3DConcat(CATransform3DMakeRotation(-CGFloat(quarter) * .pi / 2, 0, 0, 1), t) }   // the turn first, then the zoom on what is seen
         CATransaction.begin(); CATransaction.setDisableActions(true)
         videoHost.transform = t; scrubLayer.transform = t
         CATransaction.commit()
@@ -2812,13 +2941,18 @@ final class PlayerView: NSView {
         setPictureZoom(pictureZoom, pan: CGPoint(x: picturePan.x + e.deltaX, y: picturePan.y - e.deltaY))
     }
 
+    private var zoomCarry: CGFloat?
     func zoomWindow(by m: CGFloat) {
         guard let w = window, !w.styleMask.contains(.fullScreen), let screen = w.screen?.visibleFrame, m != 0 else { return }
         let f = w.frame
         let aspect = f.width / max(1, f.height)
-        var width = min(max(f.width * (1 + m), inPiP ? 200 : 320), screen.width)
+        // the unrounded width is carried from event to event: a slow spread on a small window asks for under half a point
+        // a time, and rounding each one away left the window stuck at its smallest (owner, 2026-12-13)
+        let from = zoomCarry.map { abs($0.rounded() - f.width) < 1.5 ? $0 : f.width } ?? f.width
+        var width = min(max(from * (1 + m), inPiP ? 200 : 320), screen.width)
         var height = width / aspect
         if height > screen.height { height = screen.height; width = height * aspect }
+        zoomCarry = width
         width = width.rounded(); height = height.rounded()
         var r = NSRect(x: (f.midX - width / 2).rounded(), y: (f.midY - height / 2).rounded(), width: width, height: height)
         r.origin.x = min(max(r.minX, screen.minX), screen.maxX - r.width)
@@ -2892,14 +3026,51 @@ final class PlayerView: NSView {
         flash(hud, videoFit.menuTitle)
     }
     /// The shape the picture is drawn in: the chosen aspect ratio, else the video's own.
-    private var shape: CGSize { aspect.map { CGSize(width: $0 * 1000, height: 1000) } ?? videoSize }
+    private var shape: CGSize { aspect.map { CGSize(width: $0 * 1000, height: 1000) } ?? (quarter % 2 == 1 ? CGSize(width: videoSize.height, height: videoSize.width) : videoSize) }
+    /// Quarter turns clockwise, 0…3 (View › Rotate Clockwise / Counterclockwise; owner 2026-12-13). For this playback only, like
+    /// `aspect`. `videoHost` and the scrub layer are turned whole (`layout`, `applyPictureZoom`), so everything inside them (the
+    /// backend's layer, Fit/Fill/Stretch, a chosen ratio) works in the turned picture's own space; subtitles and controls stay upright.
+    private(set) var quarter = 0
+    /// The window turns about its middle and comes back to the same size and place after a full turn (owner, 2026-12-13:
+    /// `fitWindow` kept the bottom edge and the width, so each turn moved it and a tall one shrank it for good). The size and
+    /// middle are noted at the first turn and again whenever the window is not where the last turn left it (moved or resized).
+    private var turnBase: (size: CGSize, mid: CGPoint, left: NSRect)?
+    private func turnWindow(from before: Int) {
+        guard aspect == nil, !pipOn(), let w = window, !w.styleMask.contains(.fullScreen) else { fitWindow(); return }
+        let now = w.frame
+        if turnBase == nil || turnBase!.left != now {
+            turnBase = (before % 2 == 1 ? CGSize(width: now.height, height: now.width) : now.size, CGPoint(x: now.midX, y: now.midY), now)
+        }
+        guard let base = turnBase else { return }
+        var sz = quarter % 2 == 1 ? CGSize(width: base.size.height, height: base.size.width) : base.size
+        let vis = w.screen?.visibleFrame
+        if let vis { let k = min(1, vis.width / sz.width, vis.height / sz.height); sz = CGSize(width: (sz.width * k).rounded(), height: (sz.height * k).rounded()) }
+        var f = NSRect(x: (base.mid.x - sz.width / 2).rounded(), y: (base.mid.y - sz.height / 2).rounded(), width: sz.width, height: sz.height)
+        if let vis { f.origin.x = max(vis.minX, min(f.origin.x, vis.maxX - f.width)); f.origin.y = max(vis.minY, min(f.origin.y, vis.maxY - f.height)) }
+        w.contentAspectRatio = sz
+        w.setFrame(f, display: true)
+        turnBase?.left = w.frame
+    }
+    func rotate(by q: Int) {
+        if onAirPlayScreen { flash(hud, L("Rotation doesn't apply on AirPlay")); return }
+        guard backend != nil, videoSize.width > 0, videoSize.height > 0 else { return }
+        let before = quarter
+        quarter = ((quarter + q) % 4 + 4) % 4
+        if pictureZoom > 1 { setPictureZoom(1, pan: .zero) }
+        needsLayout = true; layoutSubtreeIfNeeded()
+        CATransaction.begin(); CATransaction.setDisableActions(true); applyPictureZoom(); CATransaction.commit()
+        turnWindow(from: before)
+        needsLayout = true
+        flash(hud, quarter == 0 ? L("Rotation: None") : String(format: L("Rotation: %d°"), quarter * 90))
+    }
     /// The video's own shape (zero for sound only).
     private(set) var videoSize = CGSize.zero
     /// Where the picture goes inside the player, for a chosen aspect ratio: whole (Fit), covering with the edges cut (Fill), or the
     /// whole area (Stretch). With no ratio chosen the layers fill the area and the layer's own gravity does the same (`videoFit.gravity`).
     private func pictureRect() -> CGRect {
         let b = videoHost.bounds
-        guard let a = aspect, b.width > 0, b.height > 0, videoFit != .stretch else { return b }
+        guard var a = aspect, b.width > 0, b.height > 0, videoFit != .stretch else { return b }
+        if quarter % 2 == 1 { a = 1 / a }                       // the ratio is of the picture as seen; `b` is its turned space
         let wide = b.width / b.height > a                       // the player is wider than the picture
         let w = (wide == (videoFit == .fit)) ? b.height * a : b.width, h = (wide == (videoFit == .fit)) ? b.height : b.width / a
         return CGRect(x: b.midX - w / 2, y: b.midY - h / 2, width: w, height: h)
@@ -2914,7 +3085,9 @@ final class PlayerView: NSView {
             if let p = l as? AVPlayerLayer { if p.videoGravity != g { p.videoGravity = g } }
             else if let d = l as? AVSampleBufferDisplayLayer { if d.videoGravity != g { d.videoGravity = g } }
             else { l.sublayers?.forEach(set); return }
-            if l.frame != want { l.frame = want }
+            // turned, the scrub layer carries the turn itself: its size, never its frame
+            if quarter != 0, l === scrubLayer { let bb = CGRect(origin: .zero, size: want.size); if l.bounds != bb { l.bounds = bb } }
+            else if l.frame != want { l.frame = want }
         }
         CATransaction.begin(); CATransaction.setDisableActions(true)
         videoHost.masksToBounds = true; layer?.masksToBounds = true
@@ -3163,7 +3336,7 @@ final class ControlBar: NSView {
     private let play = NSButton()
     private let timeLabel = NSTextField(labelWithString: "0:00")
     private let durLabel = PressLabel(labelWithString: "0:00")
-    private let rateButton = NSButton()
+    private let rateButton = DragButton()
     private let muteButton = NSButton()
     var volumeSliderForTest: VolumeSlider { volume }
     private let volume = VolumeSlider(value: 1, minValue: 0, maxValue: Double(Boost.maxVolume), target: nil, action: nil)
@@ -3184,6 +3357,8 @@ final class ControlBar: NSView {
     var onPlay: (() -> Void)?
     var onRate: ((NSView) -> Void)?
     var onCaptions: ((NSView) -> Void)?
+    /// A drag on the speed figure or the subtitles button, a step at a time (`DragButton`): +1 right or up, −1 left or down.
+    var onRateDrag: ((Int) -> Void)?, onCaptionDrag: ((_ sideways: Bool, _ by: Int) -> Void)?
     var onQuality: ((NSView) -> Void)?
     private let qualityButton = NSButton()
     private var qualityShown = false
@@ -3197,7 +3372,7 @@ final class ControlBar: NSView {
     }
     @objc private func tapQuality() { onQuality?(qualityButton) }
     var onFullScreen: (() -> Void)?
-    private let captionsButton = NSButton()
+    private let captionsButton = DragButton()
     /// AirPlay: the system's route picker, on the bar only while AVPlayer plays the file.
     /// The AirPlay button is made when a video that can use it opens (the first one costs about 20 ms, which a file that can't use it needn't pay).
     private var airPlayView: AVRoutePickerView?
@@ -3284,6 +3459,8 @@ final class ControlBar: NSView {
         fullButton.action = #selector(tapFull); fullButton.setAccessibilityLabel(L("Full screen"))
         setCaptions(available: false, on: false)
         rateButton.target = self; rateButton.action = #selector(tapRate)
+        rateButton.onStep = { [weak self] sideways, by in if sideways { self?.onRateDrag?(by) } }
+        captionsButton.onStep = { [weak self] sideways, by in self?.onCaptionDrag?(sideways, by) }
         qualityButton.isBordered = false; qualityButton.target = self; qualityButton.action = #selector(tapQuality)
         qualityButton.setAccessibilityLabel(L("Stream quality")); qualityButton.isHidden = true
         for l in [timeLabel, durLabel] {

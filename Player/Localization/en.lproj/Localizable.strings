@@ -204,6 +204,7 @@
 "Hide Others" = "Hide Others";
 "Hide Playlist" = "Hide Playlist";
 "High" = "High";
+"Higher" = "Higher";
 "Higher-quality H.265 conversion in File › Save Video As…: smaller files than this Mac’s own encoder makes, more slowly. It starts at x265 quality 22, and More Options there changes that." = "Higher-quality H.265 conversion in File › Save Video As…: smaller files than this Mac’s own encoder makes, more slowly. It starts at x265 quality 22, and More Options there changes that.";
 "How loud this part is when played and saved. Double-click to return to 0 dB." = "How loud this part is when played and saved. Double-click to return to 0 dB.";
 "How loud this track is when played and saved. Double-click to return to 0 dB." = "How loud this track is when played and saved. Double-click to return to 0 dB.";
@@ -239,6 +240,7 @@
 "Loop start (A) set at %@" = "Loop start (A) set at %@";
 "Looping %@" = "Looping %@";
 "Low" = "Low";
+"Lower" = "Lower";
 "MP3 can hold one or two channels; this recording has %d." = "MP3 can hold one or two channels; this recording has %d.";
 "MP4 and M4V" = "MP4 and M4V";
 "MPEG and DVD" = "MPEG and DVD";
@@ -280,6 +282,7 @@
 "No limit" = "No limit";
 "No microphone or other sound input was found." = "No microphone or other sound input was found.";
 "No other audio track" = "No other audio track";
+"No playlist: only one video is open" = "No playlist: only one video is open";
 "No sound was recorded" = "No sound was recorded";
 "No videos saved" = "No videos saved";
 "None" = "None";
@@ -354,6 +357,7 @@
 "Playlist Hidden" = "Playlist Hidden";
 "Playlist Shown" = "Playlist Shown";
 "Plays at 2× until the video is downloaded for faster speeds…" = "Plays at 2× until the video is downloaded for faster speeds…";
+"Position:" = "Position:";
 "Prefer:" = "Prefer:";
 "Preferred Speed (%g×)" = "Preferred Speed (%g×)";
 "Preset %d" = "Preset %d";
@@ -403,6 +407,11 @@
 "Resume where you left off" = "Resume where you left off";
 "Resume “%@”?" = "Resume “%@”?";
 "Resuming at %@" = "Resuming at %@";
+"Rotate Clockwise" = "Rotate Clockwise";
+"Rotate Counterclockwise" = "Rotate Counterclockwise";
+"Rotation doesn't apply on AirPlay" = "Rotation doesn't apply on AirPlay";
+"Rotation: %d°" = "Rotation: %d°";
+"Rotation: None" = "Rotation: None";
 "Same as original (.%@, no conversion)" = "Same as original (.%@, no conversion)";
 "Same size" = "Same size";
 "Sample rate" = "Sample rate";
@@ -490,6 +499,8 @@
 "Submit Bug Report…" = "Submit Bug Report…";
 "Subtitle delay %@" = "Subtitle delay %@";
 "Subtitle files beside the video" = "Subtitle files beside the video";
+"Subtitle position" = "Subtitle position";
+"Subtitle position %d%%" = "Subtitle position %d%%";
 "Subtitle size %d%%" = "Subtitle size %d%%";
 "Subtitles" = "Subtitles";
 "Subtitles Earlier by %g Seconds" = "Subtitles Earlier by %g Seconds";
@@ -520,14 +531,13 @@
 "The files themselves are not deleted." = "The files themselves are not deleted.";
 "The helper is in place. Choose Add to Firefox below and confirm in Firefox's own prompt. Then play a video and choose Open in FFWD, or press ⌥⇧F." = "The helper is in place. Choose Add to Firefox below and confirm in Firefox's own prompt. Then play a video and choose Open in FFWD, or press ⌥⇧F.";
 "The helper is in place. Until FFWD is in the Chrome Web Store, Chrome adds it as an unpacked extension:\n\n1. Choose Show Extension below. The “Chrome Extension” folder is selected in Finder, and chrome://extensions is copied.\n2. In Chrome, paste the address into the address bar and press Return.\n3. Turn on Developer mode, top right.\n4. Click Load unpacked and choose that folder.\n\nLeave the folder where it is: Chrome loads the extension from it. Chrome may remind you about developer-mode extensions when it starts." = "The helper is in place. Until FFWD is in the Chrome Web Store, Chrome adds it as an unpacked extension:\n\n1. Choose Show Extension below. The “Chrome Extension” folder is selected in Finder, and chrome://extensions is copied.\n2. In Chrome, paste the address into the address bar and press Return.\n3. Turn on Developer mode, top right.\n4. Click Load unpacked and choose that folder.\n\nLeave the folder where it is: Chrome loads the extension from it. Chrome may remind you about developer-mode extensions when it starts.";
-"The playlist shows when more than one video is open. Open a folder or several files." = "The playlist shows when more than one video is open. Open a folder or several files.";
 "The quick brown fox jumps over the lazy dog" = "The quick brown fox jumps over the lazy dog";
 "The recording stopped early: %@" = "The recording stopped early: %@";
 "The recording stopped: %@" = "The recording stopped: %@";
 "The same for Google Chrome." = "The same for Google Chrome.";
 "The same for Safari, as a Safari extension." = "The same for Safari, as a Safari extension.";
 "The video's own subtitles" = "The video's own subtitles";
-"The waveform seek bar is for audio files" = "The waveform seek bar is for audio files";
+"The waveform seek bar needs a file with sound" = "The waveform seek bar needs a file with sound";
 "The web address of a video or stream (http or https, including HLS), or a web page yt-dlp can play." = "The web address of a video or stream (http or https, including HLS), or a web page yt-dlp can play.";
 "The “rec” keyword starts an FFWD audio recording at once." = "The “rec” keyword starts an FFWD audio recording at once.";
 "There is nothing to save." = "There is nothing to save.";

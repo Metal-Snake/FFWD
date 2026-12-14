@@ -293,6 +293,7 @@
 "Saving screenshot…" = "Guardando captura…";
 "Saving…" = "Guardando…";
 "Scan" = "Buscar";
+"Search" = "Buscar";
 "Search Online Subtitles…" = "Buscar subtítulos en línea…";
 "Search shortcuts" = "Buscar atajos";
 "Seconds" = "Segundos";
@@ -354,7 +355,6 @@
 "The MP3 encoder couldn't be set up." = "No se pudo configurar el codificador MP3.";
 "The MP3 encoder doesn't take this recording's format." = "El codificador MP3 no admite el formato de esta grabación.";
 "The MP3 encoder stopped (error %d)." = "El codificador MP3 se detuvo (error %d).";
-"The playlist shows when more than one video is open. Open a folder or several files." = "La lista de reproducción aparece cuando hay más de un vídeo abierto. Abre una carpeta o varios archivos.";
 "The quick brown fox jumps over the lazy dog" = "El veloz murciélago hindú comía feliz cardillo y kiwi";
 "The recording stopped early: %@" = "La grabación se detuvo antes de tiempo: %@";
 "The recording stopped: %@" = "La grabación se detuvo: %@";

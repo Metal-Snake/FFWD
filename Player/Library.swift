@@ -126,7 +126,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
 
     func close() {
         isOpen = false
-        detach()
+        detach(slide: true)
         floatingMade?.orderOut(nil)
     }
 
@@ -153,7 +153,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
             dockedIn = wc
             style(docked: true)
             if fits(p, beside: w) {
-                if inside { wc.dockLibrary(nil, at: p); inside = false }
+                if inside { wc.dockLibrary(nil, at: p, animated: false); inside = false }   // it changes windows: an animation still running would carry it out of the drawer
                 panel.tucked = p == .left ? .maxX : p == .right ? .minX : .maxY
                 panel.outside = true
                 barTop?.constant = p == .bottom ? 8 : 0      // the player's shadow falls on the bottom drawer's first points
@@ -168,9 +168,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
             detach()
             style(docked: false); barTop?.constant = 0
             if panel.superview !== floating.contentView, let c = floating.contentView {
-                panel.removeFromSuperview()
-                panel.alphaValue = 1; panel.frame = c.bounds; panel.autoresizingMask = [.width, .height]
-                c.addSubview(panel)
+                seat(in: c)
             }
             applyOnTop()
             floating.orderFront(nil)
@@ -178,8 +176,8 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     }
 
     /// Away from the player window it was attached to, whichever way it was shown there.
-    private func detach() {
-        if inside { dockedIn?.dockLibrary(nil, at: place); inside = false }
+    private func detach(slide: Bool = false) {         // slide: closing, it slides out of sight; else it is on its way to another window
+        if inside { dockedIn?.dockLibrary(nil, at: place, animated: slide); inside = false }
         hideDrawer(animated: dockedIn != nil)
         dockedIn = nil
     }
@@ -215,6 +213,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         }
         var wd = min(320, f.width - 40)
         if let s = w.screen?.visibleFrame {              // less room on that side: a narrower drawer, down to 200
+            // only the window's own screen counts, a second one next door too (owner, 2026-12-13: never pushed off the screen)
             let room = (p == .left ? f.minX - s.minX : s.maxX - f.maxX) + tuck
             if room < wd, room >= 200 { wd = room.rounded(.down) }
         }
@@ -223,31 +222,47 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         return NSRect(x: x, y: f.minY + inset, width: wd, height: f.height - inset * 2)
     }
 
-    /// Room for the drawer on the window's screen (nine tenths of it at least), and not in full screen.
+    /// Room for the whole drawer on the window's own screen, and not in full screen.
     private func fits(_ p: Place, beside w: NSWindow) -> Bool {
         guard !w.styleMask.contains(.fullScreen) else { return false }
         if Self.alwaysFits { return true }
-        guard let s = w.screen?.visibleFrame else { return false }
-        let r = drawerFrame(p, beside: w), i = r.intersection(s)
-        return !i.isNull && i.width * i.height >= 0.9 * r.width * r.height
+        guard let vis = w.screen?.visibleFrame else { return false }
+        let r = drawerFrame(p, beside: w), i = r.intersection(vis)                 // the window's own screen only: it then lies inside
+        return !i.isNull && i.width * i.height >= 0.98 * r.width * r.height
     }
 
+    /// The panel into a window's content view, filling it. A slide still running from where it lay inside a player
+    /// would go on moving it there (owner's recording, 2026-12-13: the drawer came out empty after a resize).
+    private func seat(in c: NSView) {
+        panel.removeFromSuperview()
+        NSAnimationContext.runAnimationGroup { $0.duration = 0; panel.animator().frame = c.bounds }
+        panel.layer?.removeAllAnimations()
+        panel.alphaValue = 1; panel.frame = c.bounds; panel.autoresizingMask = [.width, .height]
+        c.addSubview(panel)
+    }
+    /// The drawer to its frame at once, ending a slide that is still running (it would finish at the old place).
+    private func put(_ d: NSWindow, at f: NSRect) {
+        NSAnimationContext.runAnimationGroup { $0.duration = 0; d.animator().setFrame(f, display: true) }
+        d.setFrame(f, display: true)
+    }
     private func slideOut(_ p: Place, from w: NSWindow) {
         let d = drawer
         if panel.superview !== d.contentView, let c = d.contentView {
-            panel.removeFromSuperview()
-            panel.alphaValue = 1; panel.frame = c.bounds; panel.autoresizingMask = [.width, .height]
-            c.addSubview(panel)
+            seat(in: c)
         }
         drawerTurn += 1
         let shown = drawerFrame(p, beside: w)
-        if d.parent === w, drawerEdge == p, d.isVisible { d.setFrame(shown, display: true); return }    // the window was resized
+        if d.parent === w, drawerEdge == p, d.isVisible { put(d, at: shown); return }    // the window was resized
         d.parent?.removeChildWindow(d)
         drawerEdge = p
         d.setFrame(drawerFrame(p, beside: w, away: true), display: false)
         w.addChildWindow(d, ordered: .below)             // underneath the player: it comes out from behind its edge
-        NSAnimationContext.runAnimationGroup { $0.duration = Motion.d(0.3); $0.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            d.animator().setFrame(shown, display: true) }
+        let turn = drawerTurn
+        NSAnimationContext.runAnimationGroup({ $0.duration = Motion.d(0.3); $0.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            d.animator().setFrame(shown, display: true) }, completionHandler: { [weak self, weak w] in
+            // the window may have been resized while it slid: end where the edge is now
+            guard let self, let w, self.drawerTurn == turn, d.parent === w else { return }
+            d.setFrame(self.drawerFrame(p, beside: w), display: true) })
     }
 
     private func hideDrawer(animated: Bool) {
@@ -269,7 +284,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         guard isOpen, let w = n.object as? NSWindow, w === dockedIn?.window else { return }
         if n.name == NSWindow.willEnterFullScreenNotification { hideDrawer(animated: false); return }
         if n.name == NSWindow.didResizeNotification, !inside, fits(place, beside: w), let d = drawerMade, d.parent === w {
-            d.setFrame(drawerFrame(place, beside: w), display: true); return
+            put(d, at: drawerFrame(place, beside: w)); return
         }
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(resettle), object: nil)
         perform(#selector(resettle), with: nil, afterDelay: n.name == NSWindow.didMoveNotification ? 0.3 : 0)
@@ -283,7 +298,9 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     /// window, which then follows the pointer; let go near a player window's left, right or bottom edge and it snaps
     /// back there as a drawer. Its own loop, because the panel changes windows mid-drag.
     func grab(_ e: NSEvent) {
-        guard let w = panel.window, w === drawerMade || w === floatingMade else { return }   // over the picture it stays put
+        // also when it lies over the picture inside a player (full screen, or no room beside the window): the owner could
+        // only get it out of there with the button (2026-12-13)
+        guard let w = panel.window, w === drawerMade || w === floatingMade || inside else { return }
         let start = NSEvent.mouseLocation
         var win = w, origin = w.frame.origin, pulled = w === floatingMade
         grabbing = true
@@ -292,7 +309,8 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
             if !pulled {
                 guard hypot(m.x - start.x, m.y - start.y) > 12 else { continue }
                 pulled = true
-                let f = w.frame
+                let f = inside ? w.convertToScreen(panel.convert(panel.bounds, to: nil)) : w.frame
+                if inside { dockedIn?.dockLibrary(nil, at: place, animated: false); inside = false }
                 hideDrawer(animated: false); dockedIn = nil
                 place = .window
                 floating.setFrame(floating.frameRect(forContentRect: f), display: false)   // the same size, where it was
@@ -313,20 +331,25 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     }
     /// The player window and edge the separate window would snap to where it is now, if any.
     private func snapTarget() -> (PlayerWindowController, Place)? {
-        guard isOpen, place == .window, let g = floatingMade?.frame, floatingShown else { return nil }
-        let reach: CGFloat = 48
+        guard isOpen, place == .window, floatingMade != nil, floatingShown else { return nil }
+        // by where the pointer holds it, not the window's middle (owner, 2026-12-13): the edge the pointer is nearest,
+        // within reach on either side of it and alongside the window
+        // or the panel's own side: dropped against the right edge with the pointer on its header's left end (owner, same day)
+        let m = NSEvent.mouseLocation, reach: CGFloat = 56, g = floatingMade?.frame ?? .zero
+        var best: (PlayerWindowController, Place, CGFloat)?
         for wc in (NSApp.delegate as? AppDelegate)?.windows ?? [] {
             guard !wc.inPiP, let w = wc.window, w.isVisible else { continue }
             let f = w.frame
-            let tall = min(g.maxY, f.maxY) - max(g.minY, f.minY) > min(g.height, f.height) / 3       // beside it, not above or below
-            let wide = min(g.maxX, f.maxX) - max(g.minX, f.minX) > min(g.width, f.width) / 3
-            // near the edge or overlapping it, with its middle still on the outside (or just inside)
-            let edge: Place? = tall && g.maxX > f.minX - reach && g.midX < f.minX + reach ? .left
-                : tall && g.minX < f.maxX + reach && g.midX > f.maxX - reach ? .right
-                : wide && g.maxY > f.minY - reach && g.midY < f.minY + reach ? .bottom : nil
-            if let edge, fits(edge, beside: w) { return (wc, edge) }
+            let alongY = min(g.maxY, f.maxY) - max(g.minY, f.minY) > 40 || (m.y > f.minY - reach && m.y < f.maxY + reach)
+            let alongX = min(g.maxX, f.maxX) - max(g.minX, f.minX) > 40 || (m.x > f.minX - reach && m.x < f.maxX + reach)
+            let left = min(abs(m.x - f.minX), abs(g.minX - f.minX), abs(g.maxX - f.minX))
+            let right = min(abs(m.x - f.maxX), abs(g.maxX - f.maxX), abs(g.minX - f.maxX), g.maxX > f.maxX && g.minX < f.maxX ? 0 : .infinity)
+            let bottom = min(abs(m.y - f.minY), abs(g.minY - f.minY), abs(g.maxY - f.minY), g.minY < f.minY && g.maxY > f.minY ? 0 : .infinity)
+            let leftOver: CGFloat = g.minX < f.minX && g.maxX > f.minX ? 0 : .infinity      // lying across the edge
+            for (edge, d, along) in [(Place.left, min(left, leftOver), alongY), (.right, right, alongY), (.bottom, bottom, alongX)]
+            where along && d < reach && d < (best?.2 ?? .infinity) { best = (wc, edge, d) }
         }
-        return nil
+        return best.map { ($0.0, $0.1) }                 // where no drawer fits (a large window, full screen) it lies inside at that edge
     }
     /// While the separate window is dragged within reach: a line in FFWD's colour along the edge it would snap to, as
     /// long as the drawer would be there (owner, 2026-12-13). Gone when it is out of reach or let go.
@@ -343,8 +366,9 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
             return h
         }()
         let d = drawerFrame(edge, beside: w), f = w.frame, t: CGFloat = 4
-        let r = edge == .bottom ? NSRect(x: d.minX, y: f.minY - t / 2, width: d.width, height: t)
-            : NSRect(x: (edge == .left ? f.minX : f.maxX) - t / 2, y: d.minY, width: t, height: d.height)
+        let into: CGFloat = fits(edge, beside: w) ? 0 : 8       // docking inside: the line sits just inside the edge, on screen
+        let r = edge == .bottom ? NSRect(x: d.minX, y: f.minY - t / 2 + into, width: d.width, height: t)
+            : NSRect(x: (edge == .left ? f.minX + into : f.maxX - into) - t / 2, y: d.minY, width: t, height: d.height)
         h.setFrame(r, display: true)
         if h.parent !== w { h.parent?.removeChildWindow(h); w.addChildWindow(h, ordered: .above) }
     }
@@ -383,7 +407,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
 
     /// The player window a Library file goes into, or the panel docks in: the one in Picture in Picture (playing only),
     /// else the front one (a blank one included).
-    private func playerWindow(dockable: Bool = false) -> PlayerWindowController? {
+    func playerWindow(dockable: Bool = false) -> PlayerWindowController? {
         let all = (NSApp.delegate as? AppDelegate)?.windows ?? []
         if !dockable, let pip = all.first(where: \.inPiP) { return pip }
         let front = NSApp.orderedWindows.lazy.compactMap { $0.windowController as? PlayerWindowController }.first { !dockable || !$0.inPiP }
@@ -396,10 +420,49 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     static var typingNow: Bool { ud.bool(forKey: openKey) && shared.isOpen && shared.typing }
     static func holdsNow(_ w: NSWindow) -> Bool { w is LibraryDrawer }
     /// The caret is in the search field. Only then do the player's keys step aside; with the list or the bare panel
-    /// active, Space, the arrows and every other player key still work the video (owner, 2026-12-13).
+    /// active, Space, ← and → and every other player key still work the video (owner, 2026-12-13). The list keeps
+    /// ↑, ↓, Return and Delete for itself (`LibraryTable.keyDown`).
     var typing: Bool { (panel.window?.firstResponder as? NSView)?.isDescendant(of: search) == true }
     /// The drawer or the separate window.
     func holds(_ w: NSWindow) -> Bool { w === drawerMade || w === floatingMade }
+    // Where the keys go (owner, 2026-12-13): ⌘L opens with the caret in the search field; Tab there hands the keys back
+    // to the player and ↓ goes to the first result; in the list ↑ and ↓ move (round from either end to the other), Return plays, Tab or Escape is the
+    // player again; Tab in the player with the Library open is the search field.
+    func focusSearch() {
+        guard isOpen, let w = panel.window else { return }
+        if holds(w) { w.makeKey() }
+        w.makeFirstResponder(search)
+    }
+    /// The list, at its first row (from the search field: the first result).
+    func focusList() {
+        guard isOpen, let w = panel.window else { return }
+        w.makeFirstResponder(table)
+        if table.numberOfRows > 0 { table.selectRowIndexes([0], byExtendingSelection: false); table.scrollRowToVisible(0) }
+    }
+    func focusPlayer() {
+        guard let wc = dockedIn ?? playerWindow(), let w = wc.window else { return }
+        if let own = panel.window, own !== w { own.makeFirstResponder(nil) }    // or `typing` still says the caret is in the search field
+        w.makeFirstResponder(wc.view); w.makeKey()
+    }
+    /// The caret or the selection is in the Library while it lies inside this player window. The player's plain-key menu
+    /// items step aside then (the menu bar sees a key before the list or the search field does: ↓ turned the volume
+    /// down instead of going to the first result, owner 2026-12-13); what the list has no use for it sends on itself.
+    static func focused(in w: NSWindow?) -> Bool {
+        guard ud.bool(forKey: openKey), shared.isOpen, let v = w?.firstResponder as? NSView else { return false }
+        return v.isDescendant(of: shared.panel)
+    }
+    /// Tab in a player: the search field, if the Library is open.
+    static func tabIn() -> Bool {
+        guard ud.bool(forKey: openKey), shared.isOpen, shared.panel.window != nil else { return false }
+        shared.focusSearch(); return true
+    }
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
+        switch sel {
+        case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)): focusPlayer(); return true
+        case #selector(NSResponder.moveDown(_:)): focusList(); return true
+        default: return false
+        }
+    }
     /// A key the Library has no use for goes to the video it would play into.
     func sendToPlayer(_ e: NSEvent) { playerWindow()?.view.keyDown(with: e) }
 
@@ -884,7 +947,32 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     }
 
     @objc private func playClicked(_ s: Any?) { if table.clickedRow >= 0 { play(row: table.clickedRow) } }
-    @objc private func playSelected(_ s: Any?) { if let r = clickedRows().first { play(row: r) } }
+    @objc private func playSelected(_ s: Any?) {
+        let rows = clickedRows()
+        if rows.count > 1 { playAll(rows) } else if let r = rows.first { play(row: r) }
+    }
+    /// Return or Play with several rows selected (owner, 2026-12-13): they become the player's playlist, in the order
+    /// shown, each from where File › Open would start it. Missing files are left out.
+    private func playAll(_ rows: IndexSet) {
+        guard let app = NSApp.delegate as? AppDelegate else { return }
+        var urls: [URL] = []
+        for r in rows where shown.indices.contains(r) {
+            let it = items[shown[r]]
+            if FileManager.default.fileExists(atPath: it.path) { urls.append(it.url) } else { missing.insert(it.path) }
+        }
+        if urls.count < rows.count { table.reloadData() }
+        guard !urls.isEmpty else { NSSound.beep(); return }
+        if let target = playerWindow() {
+            target.view.savePosition()
+            urls.forEach { NSDocumentController.shared.noteNewRecentDocumentURL($0) }
+            target.onLastFinished = nil               // the playlist decides what comes next
+            let over = inside && dockedIn === target
+            target.show(urls)
+            target.window?.orderFront(nil)
+            if over { close(); focusPlayer() }        // lying over the picture it gives way to the playlist (owner, 2026-12-13)
+        } else { app.open(urls) }
+        refresh()
+    }
 
     private func shows(_ w: PlayerWindowController, _ path: String) -> Bool { w.url?.isFileURL == true && w.url?.standardizedFileURL.path == path }
 
@@ -961,6 +1049,21 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
 /// The Library's background and frame: the dark translucent panel of the playlist, rounded while it sits in a player.
 /// Clicks on it never reach the video underneath (or drag the window), and files dropped anywhere on it are added.
 final class LibraryPanel: NSView {
+    /// The Library's own keys are taken here, before the menu bar sees them (owner, 2026-12-13: ↓ in the search field did
+    /// nothing in the app; the menu holds an item on every arrow, and a key it matches never reached the field): ↓ and
+    /// Tab from the search field, and ↑ ↓ Return Tab Escape in the list.
+    override func performKeyEquivalent(with e: NSEvent) -> Bool {
+        guard e.type == .keyDown, e.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+              let fr = window?.firstResponder as? NSView, fr.isDescendant(of: self) else { return super.performKeyEquivalent(with: e) }
+        let lib = Library.shared
+        if lib.typing {
+            if e.keyCode == 125 { lib.focusList(); return true }
+            if e.keyCode == 48 { lib.focusPlayer(); return true }
+        } else if let t = fr as? LibraryTable, [125, 126, 36, 76, 48, 53].contains(Int(e.keyCode)) { t.keyDown(with: e); return true }
+        return super.performKeyEquivalent(with: e)
+    }
+    /// A pinch over the Library is the player's, as it is over the picture.
+    override func magnify(with e: NSEvent) { if let v = Library.shared.playerWindow()?.view { v.magnify(with: e) } else { super.magnify(with: e) } }
     private let effect = NSVisualEffectView()
     private let shade = NSView()
     var onDrop: (([URL]) -> Void)?
@@ -1032,10 +1135,17 @@ final class LibraryTable: NSTableView {
         switch e.charactersIgnoringModifiers?.unicodeScalars.first.map({ Int($0.value) }) {
         case NSDeleteCharacter, NSDeleteFunctionKey: onDelete?()
         case NSCarriageReturnCharacter, NSEnterCharacter: onReturn?()
-        case 27:
-            guard let w = window?.parent ?? window, let p = (w.windowController as? PlayerWindowController)?.view else { super.keyDown(with: e); return }
-            w.makeFirstResponder(p); w.makeKey()
-        default: Library.shared.sendToPlayer(e)      // Space, the arrows and the rest work the video, not the list
+        case 27, 9, 25: Library.shared.focusPlayer()     // Escape, Tab, ⇧Tab
+        case NSUpArrowFunctionKey, NSDownArrowFunctionKey:
+            // with the list active, ↑ and ↓ move through it and Return plays the row (owner, 2026-12-13); with ⌘, ⌥ or ⌃
+            // held they are still the player's
+            guard e.modifierFlags.intersection([.command, .option, .control]).isEmpty else { Library.shared.sendToPlayer(e); return }
+            // past either end it comes round to the other (owner, same day)
+            let last = numberOfRows - 1, up = e.keyCode == 126
+            if last > 0, selectedRowIndexes.count <= 1, up ? selectedRow <= 0 : selectedRow == last {
+                let to = up ? last : 0; selectRowIndexes([to], byExtendingSelection: false); scrollRowToVisible(to)
+            } else { super.keyDown(with: e) }
+        default: Library.shared.sendToPlayer(e)      // Space, ← and → and the rest work the video, not the list
         }
     }
 }

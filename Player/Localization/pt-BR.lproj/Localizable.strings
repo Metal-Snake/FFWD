@@ -293,6 +293,7 @@
 "Saving screenshot…" = "Salvando captura…";
 "Saving…" = "Salvando…";
 "Scan" = "Verificar";
+"Search" = "Buscar";
 "Search Online Subtitles…" = "Buscar Legendas On-line…";
 "Search shortcuts" = "Buscar atalhos";
 "Seconds" = "Segundos";
@@ -354,7 +355,6 @@
 "The MP3 encoder couldn't be set up." = "Não foi possível configurar o codificador MP3.";
 "The MP3 encoder doesn't take this recording's format." = "O codificador MP3 não aceita o formato desta gravação.";
 "The MP3 encoder stopped (error %d)." = "O codificador MP3 parou (erro %d).";
-"The playlist shows when more than one video is open. Open a folder or several files." = "A lista de reprodução aparece quando há mais de um vídeo aberto. Abra uma pasta ou vários arquivos.";
 "The quick brown fox jumps over the lazy dog" = "Um pequeno jabuti xereta viu dez cegonhas felizes";
 "The recording stopped early: %@" = "A gravação parou antes do tempo: %@";
 "The recording stopped: %@" = "A gravação parou: %@";

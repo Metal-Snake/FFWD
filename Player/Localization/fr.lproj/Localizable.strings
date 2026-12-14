@@ -293,6 +293,7 @@
 "Saving screenshot…" = "Enregistrement de la capture…";
 "Saving…" = "Enregistrement…";
 "Scan" = "Analyser";
+"Search" = "Rechercher";
 "Search Online Subtitles…" = "Rechercher des sous-titres en ligne…";
 "Search shortcuts" = "Rechercher des raccourcis";
 "Seconds" = "Secondes";
@@ -354,7 +355,6 @@
 "The MP3 encoder couldn't be set up." = "L’encodeur MP3 n’a pas pu être configuré.";
 "The MP3 encoder doesn't take this recording's format." = "L’encodeur MP3 n’accepte pas le format de cet enregistrement.";
 "The MP3 encoder stopped (error %d)." = "L’encodeur MP3 s’est arrêté (erreur %d).";
-"The playlist shows when more than one video is open. Open a folder or several files." = "La liste de lecture apparaît lorsque plusieurs vidéos sont ouvertes. Ouvrez un dossier ou plusieurs fichiers.";
 "The quick brown fox jumps over the lazy dog" = "Portez ce vieux whisky au juge blond qui fume";
 "The recording stopped early: %@" = "L’enregistrement s’est arrêté prématurément : %@";
 "The recording stopped: %@" = "L’enregistrement s’est arrêté : %@";
