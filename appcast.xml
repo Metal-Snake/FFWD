@@ -7,6 +7,18 @@
     <language>en</language>
     <!-- items: newest first -->
     <item>
+      <title>Version 0.5.3</title>
+      <pubDate>Mon, 14 Dec 2026 17:13:02 +0000</pubDate>
+      <sparkle:version>34</sparkle:version>
+      <sparkle:shortVersionString>0.5.3</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
+      <description><![CDATA[<meta name="color-scheme" content="light dark">
+<style>body{font:13px -apple-system,system-ui,sans-serif}h3{font-size:14px;margin:14px 0 2px}p{margin:0 0 6px}ul{margin:4px 0 0;padding-left:18px}li{margin:1px 0}</style>
+<h3>Sound in more MKV files</h3>
+<p>Some MKV videos played with no sound. They now play with sound: surround Opus, HE-AAC v2, 24-bit and 8-bit PCM, and older Windows-style sound tracks such as WMA and ADPCM. 24-bit sound in MOV files plays too.</p>]]></description>
+      <enclosure url="https://github.com/Mstormer/FFWD/releases/download/update-files/FFWD-0.5.3-update.zip" type="application/zip" sparkle:edSignature="DMRoIw5owl1lkwONu5Nn1na90nLFNo/A/wlWBfV88mLtLMENVxZg4fjLFBmGQyzCk3JTJroxnUMAH9a6AlKWCw==" length="18343076"/>
+    </item>
+    <item>
       <title>Version 0.5.2</title>
       <pubDate>Mon, 14 Dec 2026 13:36:44 +0000</pubDate>
       <sparkle:version>33</sparkle:version>
