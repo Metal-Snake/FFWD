@@ -266,6 +266,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         host.list = list
         host.addSubview(list)
         host.onDrop = { [weak self] urls in self?.handleDrop(urls) }
+        host.hasVideo = { [weak self] in self?.isEmpty == false }
         list.onPick = { [weak self] i in self?.play(i) }
         list.set(items, current: current)
         list.isHidden = items.count < 2
@@ -422,24 +423,18 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     /// Subtitle files dropped on the video are turned on at once, whether it is loaded, playing or paused; anything else opens.
     func handleDrop(_ urls: [URL]) {
         let subs = urls.filter { CaptionParser.sidecarExtensions.contains($0.pathExtension.lowercased()) }
-        if !subs.isEmpty, subs.count == urls.count { if !isEmpty { view.addSubtitleFiles(subs) }; return }
         // dropped together with videos, subtitle files and other non-media (pictures, text, .nfo) stay out of the playlist
         // (owner, 2026-12-13); a folder is still read for its videos, and a file of an unknown kind is still tried
-        replace(with: urls.filter { u in
-            if subs.contains(u) { return false }
-            // Finder's custom-icon file ("Icon\r": no data, only a resource fork), other hidden files and empty files are never media
-            let v = try? u.resourceValues(forKeys: [.isHiddenKey, .isRegularFileKey, .fileSizeKey])
-            if u.lastPathComponent == "Icon\r" || u.lastPathComponent.hasPrefix(".") || v?.isHidden == true { return false }
-            if v?.isRegularFile == true, v?.fileSize == 0 { return false }
-            guard let t = UTType(filenameExtension: u.pathExtension.lowercased()) else { return true }
-            return !(t.conforms(to: .image) || t.conforms(to: .text) || t.conforms(to: .pdf) || t.conforms(to: .archive)) || Playlist.extraExtensions.contains(u.pathExtension.lowercased())
-        })
+        let play = Playlist.droppable(urls)
+        // subtitle files with nothing playable beside them (alone, or with a cover picture or an .nfo) go to the open video
+        if !subs.isEmpty, play.isEmpty { if !isEmpty { view.addSubtitleFiles(subs) }; return }
+        replace(with: play)
     }
 
     /// Files or folders dropped on the window become its playlist.
     private func replace(with urls: [URL]) {
         let found = Playlist.expand(urls)
-        guard !found.isEmpty else { return }
+        guard !found.isEmpty else { if !isEmpty { view.flashMessage(L("Nothing to play in what was dropped")) }; return }   // a folder with no videos: say so
         urls.forEach { NSDocumentController.shared.noteNewRecentDocumentURL($0) }
         show(found)
     }
@@ -726,12 +721,19 @@ final class PlayerHost: NSView {
             guard let old = library else { return }
             library = nil; slideFrom = nil; slideTimer?.invalidate(); slideTimer = nil; needsLayout = true
             guard animated else { return }             // the Library moves it to another window itself
+            if Motion.reduced {                         // Reduce Motion: it fades where it lies
+                NSAnimationContext.runAnimationGroup({ $0.duration = Motion.fade; old.animator().alphaValue = 0 }, completionHandler: { [weak self, weak old] in
+                    if let old, old.superview === self, self?.library !== old { old.removeFromSuperview(); old.alphaValue = 1 } })
+                return
+            }
             NSAnimationContext.runAnimationGroup({ $0.duration = Motion.d(0.22); $0.timingFunction = CAMediaTimingFunction(name: .easeIn)
                 old.animator().frame = libraryAway(libraryEdge) }, completionHandler: { [weak self, weak old] in
                 if let old, old.superview === self, self?.library !== old { old.removeFromSuperview() } })
             return
         }
         let moving = library === v && libraryEdge != edge, fresh = v.superview !== self
+        // back before its Reduce Motion fade-out ended: that fade is stopped, or it would leave the panel unseen
+        if !fresh, library !== v { NSAnimationContext.runAnimationGroup { $0.duration = 0; v.animator().alphaValue = 1 }; v.alphaValue = 1 }
         library = v; libraryEdge = edge
         if fresh || moving {
             v.autoresizingMask = []
@@ -744,6 +746,10 @@ final class PlayerHost: NSView {
             slideFrom = animated && Motion.d(0.28) > 0 ? CACurrentMediaTime() : nil
             needsLayout = true                                  // the playlist makes room
             v.frame = slid(edge)
+            if animated, fresh, Motion.reduced {
+                v.alphaValue = 0
+                NSAnimationContext.runAnimationGroup { $0.duration = Motion.fade; v.animator().alphaValue = 1 }
+            }
             slideTimer?.invalidate(); slideTimer = nil
             if slideFrom != nil {
                 let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] t in
@@ -800,10 +806,15 @@ final class PlayerHost: NSView {
         r.origin.y = min(max(r.minY, screen.minY), screen.maxY - r.height)
         w.setFrame(r, display: true)
     }
-    override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation { urls(info).isEmpty ? [] : .copy }
+    /// Only what a drop would use gets the copy pointer: something playable, or subtitle files (HIG audit, 2026-12-13).
+    var hasVideo: () -> Bool = { false }                  // subtitle files are only of use to an open video
+    private func takes(_ u: [URL]) -> Bool {
+        u.contains { !Playlist.droppable([$0]).isEmpty } || (hasVideo() && u.contains { CaptionParser.sidecarExtensions.contains($0.pathExtension.lowercased()) })
+    }
+    override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation { takes(urls(info)) ? .copy : [] }
     override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
         let u = urls(info)
-        guard !u.isEmpty else { return false }
+        guard takes(u) else { return false }
         onDrop?(u)
         return true
     }
@@ -1072,7 +1083,14 @@ final class PlayerView: NSView {
 
         captionOverlay.autoresizingMask = [.width, .height]
         addSubview(captionOverlay)
-        captionOverlay.videoRect = { [weak self] in self?.pictureRect() ?? .zero }
+        // the overlay stays upright over a turned picture: `pictureRect` is in the picture's own turned space, so its
+        // sides are swapped back about the view's centre (picture subtitles sat in the wrong box at 90° and 270°)
+        captionOverlay.videoRect = { [weak self] in
+            guard let self else { return .zero }
+            let r = self.pictureRect()
+            guard self.quarter % 2 == 1 else { return r }
+            return CGRect(x: self.bounds.midX - r.height / 2, y: self.bounds.midY - r.width / 2, width: r.height, height: r.width)
+        }
         controls.autoresizingMask = [.width]
         addSubview(controls)
         controls.scrubber.onBegin = { [weak self] in self?.beginDrag() }
@@ -1536,6 +1554,8 @@ final class PlayerView: NSView {
     private func tick() {
         inTick = true; defer { inTick = false }
         applyVideoFit()                                       // a native player that woke from its suspend has a fresh layer
+        // a web video has no size when it opens: taken once the stream says it, so Rotate and Aspect Ratio are not left dimmed
+        if videoSize.width == 0, let av = backend as? AVPlayerPlayback, av.playingSize.width > 0 { videoSize = av.playingSize }
         if !waveTried, backend != nil, duration > 0 { waveTried = true; applySeekWave() }   // a video opened with the waveform seek bar on
         if CACurrentMediaTime() - lastSaved > 5, backend?.isPlaying == true { savePosition(now: false) }
         if target == nil || trimmed, let b = backend {
@@ -2634,6 +2654,7 @@ final class PlayerView: NSView {
             case .pinInfo: item.title = infoPinned ? L("Unpin Info") : L("Pin Info"); return loadedURL != nil
             case .pinControlBar: item.title = controlsPinned ? L("Unpin Controls") : L("Pin Controls"); return true
             case .toggleSeekWave: item.state = SeekWave.on ? .on : .off; return canWave
+            case .rotateRight, .rotateLeft: return backend != nil && videoSize.width > 0      // nothing to turn in a sound file
             case .videoFit: item.title = videoFit.menuTitle; return backend != nil
             case .toggleHDRMode: item.title = L("Next Picture Mode"); item.state = .off; return true   // a verb, as the HIG asks of toggled items ("Default" alone read as a state)
             case .cycleAspect, .customAspect: if c.action == .customAspect { item.state = aspect.map { !AspectRatio.isPreset($0) } == true ? .on : .off }; return backend != nil && videoSize.width > 0
@@ -3321,6 +3342,9 @@ enum Motion {
     }
     /// Reads the setting once and again when it changes (a pointer move asks several times).
     static func d(_ seconds: Double) -> Double { _ = watch; return reduce ? 0 : seconds }
+    /// Reduce Motion is on: a slide becomes a short fade (`fade`), never a jump.
+    static var reduced: Bool { _ = watch; return reduce }
+    static let fade = 0.15
 }
 
 /// A text label that VoiceOver can press (the right-hand time on the control bar switches between length and time left).
@@ -3453,7 +3477,9 @@ final class ControlBar: NSView {
         play.target = self; play.action = #selector(tapPlay)
         rateButton.isBordered = false
         rateButton.setAccessibilityLabel(L("Playback speed"))
-        rateButton.toolTip = L("Playback speed")
+        rateButton.toolTip = L("Playback speed: click for a menu, or drag sideways to change it")
+        rateButton.setAccessibilityHelp(L("Click for a menu, or drag sideways to change the speed"))
+        captionsButton.setAccessibilityHelp(L("Click for a menu. Drag sideways to move subtitles lower or higher, or up and down to change their size"))
         for b in [captionsButton, fullButton] { b.isBordered = false; b.contentTintColor = .white; b.target = self }
         captionsButton.action = #selector(tapCaptions); captionsButton.setAccessibilityLabel(L("Subtitles")); captionsButton.toolTip = L("Subtitles")
         fullButton.action = #selector(tapFull); fullButton.setAccessibilityLabel(L("Full screen"))
@@ -3658,7 +3684,7 @@ final class ControlBar: NSView {
         captionsButton.image = NSImage(systemSymbolName: name, accessibilityDescription: name)?.withSymbolConfiguration(.init(pointSize: 14, weight: .semibold))
         captionsButton.alphaValue = available ? 1 : 0.4              // dimmed when nothing is listed, but still clickable: it looks in the folder
         captionsButton.isEnabled = true
-        captionsButton.toolTip = available ? L("Subtitles") : L("Subtitles: click to look for a file")
+        captionsButton.toolTip = available ? L("Subtitles: click for a menu, drag sideways to move them, up or down to resize") : L("Subtitles: click to look for a file")
         needsLayout = true
     }
 

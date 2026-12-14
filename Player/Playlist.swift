@@ -40,6 +40,24 @@ enum Playlist {
         return vids[i + 1]
     }
 
+    /// Of files and folders dropped or added: those worth trying to play. Subtitle files, pictures, text, PDFs, archives,
+    /// Finder's custom-icon file ("Icon\r": no data, only a resource fork), hidden files and empty files are left out; a
+    /// folder stays (it is read for its videos), and so does a file of an unknown kind. One rule for the player and the
+    /// Library, asked while the drag is still over them so the pointer says whether a drop will do anything (HIG audit, 2026-12-13).
+    static func droppable(_ urls: [URL]) -> [URL] {
+        urls.filter { u in
+            let ext = u.pathExtension.lowercased()
+            let v = try? u.resourceValues(forKeys: [.isHiddenKey, .isRegularFileKey, .isDirectoryKey, .fileSizeKey])
+            if u.lastPathComponent == "Icon\r" || u.lastPathComponent.hasPrefix(".") || v?.isHidden == true { return false }
+            if v?.isDirectory == true { return true }             // a folder whatever its name ends in ("Scans.pdf")
+            if CaptionParser.sidecarExtensions.contains(ext) { return false }
+            if v?.isRegularFile == true, v?.fileSize == 0 { return false }
+            if extraExtensions.contains(ext) { return true }
+            guard let t = UTType(filenameExtension: ext) else { return true }
+            return !(t.conforms(to: .image) || t.conforms(to: .text) || t.conforms(to: .pdf) || t.conforms(to: .archive))
+        }
+    }
+
     static func expand(_ urls: [URL]) -> [URL] {
         var out: [URL] = []
         for u in urls {

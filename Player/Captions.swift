@@ -300,7 +300,8 @@ final class CaptionOverlay: NSView {
     private var lastTime: Double?
 
     var fontSizeForTest: CGFloat { fontSize }
-    private var fontSize: CGFloat { max(13, bounds.height * 0.029) * MACaptionAppearanceGetRelativeCharacterSize(.user, nil) * SubtitleSize.scale }
+    /// Never under 10 pt, macOS's smallest text size, whatever the size steps make of it (50 % in a small window gave 6.5 pt).
+    private var fontSize: CGFloat { max(10, max(13, bounds.height * 0.029) * MACaptionAppearanceGetRelativeCharacterSize(.user, nil) * SubtitleSize.scale) }
 
     private func applyStyle() {
         let fg = MACaptionAppearanceCopyForegroundColor(.user, nil).takeRetainedValue()

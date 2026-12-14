@@ -85,6 +85,8 @@
 "Clear All…" = "Clear All…";
 "Clear Menu" = "Clear Menu";
 "Clear Playback Cache" = "Clear Playback Cache";
+"Click for a menu, or drag sideways to change the speed" = "Click for a menu, or drag sideways to change the speed";
+"Click for a menu. Drag sideways to move subtitles lower or higher, or up and down to change their size" = "Click for a menu. Drag sideways to move subtitles lower or higher, or up and down to change their size";
 "Click or drag on the bar; a small picture shows where you'll land. ← and → skip 5 seconds, comma and full stop step one frame." = "Click or drag on the bar; a small picture shows where you'll land. ← and → skip 5 seconds, comma and full stop step one frame.";
 "Click the speed, or press [ and ]. Nothing pauses and voices keep their pitch. 1 to 4 jump to 1× to 4×." = "Click the speed, or press [ and ]. Nothing pauses and voices keep their pitch. 1 to 4 jump to 1× to 4×.";
 "Close" = "Close";
@@ -295,6 +297,7 @@
 "Not set up" = "Not set up";
 "Not supported" = "Not supported";
 "Nothing left. Undo with ⌘Z." = "Nothing left. Undo with ⌘Z.";
+"Nothing to play in what was dropped" = "Nothing to play in what was dropped";
 "Nothing was saved" = "Nothing was saved";
 "Off" = "Off";
 "Off: FFWD opens a blank player to drop a video on, or click it to choose one. On: the Open dialog comes up as well." = "Off: FFWD opens a blank player to drop a video on, or click it to choose one. On: the Open dialog comes up as well.";
@@ -351,6 +354,7 @@
 "Playback" = "Playback";
 "Playback position" = "Playback position";
 "Playback speed" = "Playback speed";
+"Playback speed: click for a menu, or drag sideways to change it" = "Playback speed: click for a menu, or drag sideways to change it";
 "Player" = "Player";
 "Playing" = "Playing";
 "Playlist" = "Playlist";
@@ -510,6 +514,7 @@
 "Subtitles are at their largest" = "Subtitles are at their largest";
 "Subtitles are at their smallest" = "Subtitles are at their smallest";
 "Subtitles: %@" = "Subtitles: %@";
+"Subtitles: click for a menu, drag sideways to move them, up or down to resize" = "Subtitles: click for a menu, drag sideways to move them, up or down to resize";
 "Subtitles: click to look for a file" = "Subtitles: click to look for a file";
 "Switching to the system player…" = "Switching to the system player…";
 "System Audio" = "System Audio";

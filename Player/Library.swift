@@ -149,7 +149,10 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         let wc = p == .window ? nil : (target ?? playerWindow(dockable: true))
         if let wc, let w = wc.window {
             floatingMade?.orderOut(nil)
-            if dockedIn !== wc { detach() }
+            // open already beside another player: it changes windows at once. The slide is for opening and closing, not for
+            // every click between two players (HIG audit, 2026-12-13)
+            let hop = dockedIn != nil && dockedIn !== wc
+            if dockedIn !== wc { detach(hop: hop) }
             dockedIn = wc
             style(docked: true)
             if fits(p, beside: w) {
@@ -157,12 +160,12 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
                 panel.tucked = p == .left ? .maxX : p == .right ? .minX : .maxY
                 panel.outside = true
                 barTop?.constant = p == .bottom ? 8 : 0      // the player's shadow falls on the bottom drawer's first points
-                slideOut(p, from: w)
+                slideOut(p, from: w, animated: !hop)
             } else {
                 hideDrawer(animated: false)
                 panel.outside = false; barTop?.constant = 0
                 inside = true
-                wc.dockLibrary(panel, at: p)
+                wc.dockLibrary(panel, at: p, animated: !hop)
             }
         } else if p == .window || fallback || floatingShown {
             detach()
@@ -176,9 +179,9 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     }
 
     /// Away from the player window it was attached to, whichever way it was shown there.
-    private func detach(slide: Bool = false) {         // slide: closing, it slides out of sight; else it is on its way to another window
+    private func detach(slide: Bool = false, hop: Bool = false) {   // slide: closing, it slides out of sight; else it is on its way to another window
         if inside { dockedIn?.dockLibrary(nil, at: place, animated: slide); inside = false }
-        hideDrawer(animated: dockedIn != nil)
+        hideDrawer(animated: dockedIn != nil && !hop)
         dockedIn = nil
     }
 
@@ -245,7 +248,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         NSAnimationContext.runAnimationGroup { $0.duration = 0; d.animator().setFrame(f, display: true) }
         d.setFrame(f, display: true)
     }
-    private func slideOut(_ p: Place, from w: NSWindow) {
+    private func slideOut(_ p: Place, from w: NSWindow, animated: Bool = true) {
         let d = drawer
         if panel.superview !== d.contentView, let c = d.contentView {
             seat(in: c)
@@ -257,6 +260,14 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         drawerEdge = p
         d.setFrame(drawerFrame(p, beside: w, away: true), display: false)
         w.addChildWindow(d, ordered: .below)             // underneath the player: it comes out from behind its edge
+        NSAnimationContext.runAnimationGroup { $0.duration = 0; d.animator().alphaValue = 1 }   // ends a fade-out still running
+        d.alphaValue = 1
+        guard animated else { put(d, at: shown); return }
+        if Motion.reduced {                               // Reduce Motion: in place, with a short fade
+            put(d, at: shown); d.alphaValue = 0
+            NSAnimationContext.runAnimationGroup { $0.duration = Motion.fade; d.animator().alphaValue = 1 }
+            return
+        }
         let turn = drawerTurn
         NSAnimationContext.runAnimationGroup({ $0.duration = Motion.d(0.3); $0.timingFunction = CAMediaTimingFunction(name: .easeOut)
             d.animator().setFrame(shown, display: true) }, completionHandler: { [weak self, weak w] in
@@ -273,7 +284,11 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
             guard let self, self.drawerTurn == turn else { return }
             d.parent?.removeChildWindow(d); d.orderOut(nil)
         }
-        guard animated, let w = d.parent, Motion.d(1) > 0 else { done(); return }
+        guard animated, let w = d.parent else { done(); return }
+        if Motion.reduced {
+            NSAnimationContext.runAnimationGroup({ $0.duration = Motion.fade; d.animator().alphaValue = 0 }, completionHandler: { done(); if d.parent == nil { d.alphaValue = 1 } })
+            return
+        }
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.22; $0.timingFunction = CAMediaTimingFunction(name: .easeIn)
             d.animator().setFrame(self.drawerFrame(self.drawerEdge, beside: w, away: true), display: true) }, completionHandler: done)
     }
@@ -552,7 +567,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         empty.font = .systemFont(ofSize: 12); empty.textColor = .tertiaryLabelColor; empty.alignment = .center
         empty.lineBreakMode = .byWordWrapping; empty.maximumNumberOfLines = 0
         empty.translatesAutoresizingMaskIntoConstraints = false
-        panel.onDrop = { [weak self] urls in self?.add(urls) }
+        panel.onDrop = { [weak self] urls in self?.add(Playlist.droppable(urls)) }   // drops are sifted; files chosen in Add Files… are taken as they are
         panel.onGrab = { [weak self] e in self?.grab(e) }
         panel.addSubview(bar); panel.addSubview(scroll); panel.addSubview(empty)
         let top = bar.topAnchor.constraint(equalTo: panel.topAnchor); barTop = top
@@ -818,13 +833,16 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     // dragging files in from Finder, and rows out to other apps
     func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation op: NSTableView.DropOperation) -> NSDragOperation {
         guard info.draggingSource as? NSTableView !== table else { return [] }
+        let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        guard urls.contains(where: { !Playlist.droppable([$0]).isEmpty }) else { return [] }   // pictures, text, subtitle files: no drop (stops at the first usable file)
         tableView.setDropRow(-1, dropOperation: .on)                                   // the whole list: new files go at the end
         return .copy
     }
     func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int, dropOperation: NSTableView.DropOperation) -> Bool {
         let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-        guard !urls.isEmpty else { return false }
-        add(urls); return true
+        let good = Playlist.droppable(urls)
+        guard !good.isEmpty else { return false }
+        add(good); return true
     }
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
         shown.indices.contains(row) ? items[shown[row]].url as NSURL : nil
@@ -1111,10 +1129,10 @@ final class LibraryPanel: NSView {
     private func urls(_ info: NSDraggingInfo) -> [URL] {
         (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
     }
-    override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation { urls(info).isEmpty ? [] : .copy }
+    override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation { urls(info).contains { !Playlist.droppable([$0]).isEmpty } ? .copy : [] }
     override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
         let u = urls(info)
-        guard !u.isEmpty else { return false }
+        guard !Playlist.droppable(u).isEmpty else { return false }
         onDrop?(u); return true
     }
 }

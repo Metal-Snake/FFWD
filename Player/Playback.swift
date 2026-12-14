@@ -193,6 +193,7 @@ final class AVPlayerPlayback: Playback {
     }
     var isStream: Bool { !asset.url.isFileURL }
     /// The height of the pictures playing now (0 before the first).
+    var playingSize: CGSize { player.currentItem?.presentationSize ?? .zero }
     var playingHeight: Int { Int(player.currentItem?.presentationSize.height ?? 0) }
     private var scrubBusy = false, scrubNext: Double?
     /// A drag on the seek bar: the newest position only, one seek at a time, to the nearest picture AVPlayer has at hand

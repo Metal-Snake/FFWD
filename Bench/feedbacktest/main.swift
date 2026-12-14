@@ -31,7 +31,7 @@ let big = wc.view.captionFontSizeForTest
 check(abs(big / base - 1.5) < 0.01, String(format: "two steps larger: %.1f → %.1f pt (×1.5)", base, big))
 check(UserDefaults.standard.double(forKey: SubtitleSize.key) == 1.5, "the size is kept for next time")
 for _ in 0..<10 { wc.view.smallerSubtitles(nil) }
-check(abs(wc.view.captionFontSizeForTest / base - 0.5) < 0.01, "smallest is half size, and it stops there")
+check(abs(wc.view.captionFontSizeForTest - max(10, base * 0.5)) < 0.01, "smallest is half size but never under 10 pt, and it stops there")
 wc.view.defaultSubtitleSize(nil)
 check(abs(wc.view.captionFontSizeForTest - base) < 0.01, "Default Subtitle Size goes back")
 
@@ -42,7 +42,7 @@ check(abs(wc.view.volumeForTest - 1) < 0.001, "double-click sets 100% (was 170%)
 
 // Show Playlist with a single video says why
 wc.togglePlaylist(); spin(0.1)
-check(wc.view.statusTextForTest.contains("more than one video"), "Show Playlist with one video explains: \(wc.view.statusTextForTest)")
+check(wc.view.statusTextForTest.contains("only one video"), "Show Playlist with one video explains: \(wc.view.statusTextForTest)")
 
 observers.forEach { NotificationCenter.default.removeObserver($0) }
 w.orderOut(nil); wc.view.teardown(); wc.close()
