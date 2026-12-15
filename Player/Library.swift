@@ -538,9 +538,15 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         default: return false
         }
     }
-    /// A key the Library has no use for goes to the video it would play into.
+    /// A ⌥ or ⌃ key (no ⌘) that is a row for one of FFWD's own commands, done here; false for anything else.
+    static func appCommand(_ e: NSEvent) -> Bool {
+        guard !e.modifierFlags.contains(.command), !e.modifierFlags.intersection([.control, .option]).isEmpty,
+              let sc = Shortcuts.shared.match(e), sc.action.isAppLevel, let app = NSApp.delegate as? AppDelegate else { return false }
+        app.performApp(sc.action); return true
+    }
     /// The window is the Library's own (its drawer or its separate window).
     func owns(_ w: NSWindow) -> Bool { w === drawerMade || w === floatingMade }
+    /// A key the Library has no use for goes to the video it would play into.
     func sendToPlayer(_ e: NSEvent) { keyTarget()?.view.keyDown(with: e) }
     /// The same window its files play into, so Space after Return acts on the video just started.
     func keyTarget() -> PlayerWindowController? { playerWindow() }
@@ -1213,10 +1219,7 @@ final class LibraryPanel: NSView {
     override func performKeyEquivalent(with e: NSEvent) -> Bool {
         // FFWD's own commands (Open Most Recent ⌥R…) work from the Library too, with no player at all: the menu bar
         // never sees a ⌥ or ⌃ key without ⌘ before the search field types it (owner, 2026-12-14: ⌥R typed ®)
-        if e.type == .keyDown, !e.modifierFlags.contains(.command), !e.modifierFlags.intersection([.control, .option]).isEmpty,
-           let sc = Shortcuts.shared.match(e), sc.action.isAppLevel, let app = NSApp.delegate as? AppDelegate {
-            app.performApp(sc.action); return true
-        }
+        if e.type == .keyDown, Library.appCommand(e) { return true }
         guard e.type == .keyDown, e.modifierFlags.intersection([.command, .control, .option]).isEmpty,
               let fr = window?.firstResponder as? NSView, fr.isDescendant(of: self) else { return super.performKeyEquivalent(with: e) }
         let lib = Library.shared
@@ -1286,6 +1289,12 @@ final class LibraryPanel: NSView {
 /// The drawer's window: no title bar, but it can take the keyboard (the search field, and the list's own keys).
 final class LibraryDrawer: NSPanel {
     override var canBecomeKey: Bool { true }
+    /// FFWD's own commands (Open Most Recent ⌥R…) before the search field types them: AppKit offers a ⌥ or ⌃ key
+    /// without ⌘ to the field as text first, never to the menu bar or `performKeyEquivalent` (owner, 2026-12-14: ⌥R typed ®).
+    override func sendEvent(_ e: NSEvent) {
+        if e.type == .keyDown, Library.appCommand(e) { return }
+        super.sendEvent(e)
+    }
     override var canBecomeMain: Bool { false }
     override func keyDown(with e: NSEvent) { Library.shared.sendToPlayer(e) }   // nothing in it took the key: it is the player's
 }

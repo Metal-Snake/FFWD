@@ -81,7 +81,11 @@ if ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != nil {
     NSDocumentController.shared.noteNewRecentDocumentURL(a)
     if let ev = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .option, timestamp: 0, windowNumber: 0, context: nil,
                                  characters: "®", charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15) {
-        let took = Library.shared.panel.performKeyEquivalent(with: ev); spin(1.5)
+        let lw = Library.shared.panel.window!
+        Library.shared.focusSearch(); spin(0.2)                   // the caret in the search field, as ⌘L leaves it
+        let typing = lw.firstResponder is NSTextView
+        lw.sendEvent(ev); spin(1.5)
+        let took = typing
         check(took && players().count == 1, "⌥R from the Library alone opens the most recent video (\(NSDocumentController.shared.recentDocumentURLs.count) recent)")
         players().first?.window?.close(); spin(0.5)
     }
