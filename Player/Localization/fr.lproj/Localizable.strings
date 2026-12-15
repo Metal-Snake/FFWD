@@ -123,6 +123,7 @@
 "For recordings made over the speakers: where you delete part of the Mac's track, that sound is also taken out of the microphone track, as far as it can be. It can thin a voice that talks over it. Not needed with headphones." = "Pour les enregistrements faits avec les haut-parleurs : là où vous supprimez une partie de la piste du Mac, ce son est aussi retiré de la piste du micro, autant que possible. Une voix qui parle par-dessus peut en être amincie. Inutile avec un casque.";
 "Format" = "Format";
 "Format:" = "Format :";
+"Frame" = "Image";
 "Frame rate" = "Fréquence d’images";
 "Full license texts: Help › %@" = "Textes complets des licences : Aide › %@";
 "Full screen" = "Plein écran";
@@ -255,6 +256,7 @@
 "Playlist Hidden" = "Liste de lecture masquée";
 "Playlist Shown" = "Liste de lecture affichée";
 "Playlist and info" = "Liste de lecture et infos";
+"Position" = "Position";
 "Prefer:" = "Préférer :";
 "Preferred Speed (%g×)" = "Vitesse préférée (%g×)";
 "Press C to show them. FFWD finds subtitle files beside the video, or drop one on the picture to use it at once." = "Appuyez sur C pour les afficher. FFWD trouve les fichiers de sous-titres à côté de la vidéo, ou déposez-en un sur l’image pour l’utiliser aussitôt.";

@@ -187,6 +187,7 @@
 "For recordings made over the speakers: where you delete part of the Mac's track, that sound is also taken out of the microphone track, as far as it can be. It can thin a voice that talks over it. Not needed with headphones." = "For recordings made over the speakers: where you delete part of the Mac's track, that sound is also taken out of the microphone track, as far as it can be. It can thin a voice that talks over it. Not needed with headphones.";
 "Format" = "Format";
 "Format:" = "Format:";
+"Frame" = "Frame";
 "Frame rate" = "Frame rate";
 "Full license texts: Help › %@" = "Full license texts: Help › %@";
 "Full screen" = "Full screen";
@@ -371,6 +372,7 @@
 "Playlist Shown" = "Playlist Shown";
 "Playlist and info" = "Playlist and info";
 "Plays at 2× until the video is downloaded for faster speeds…" = "Plays at 2× until the video is downloaded for faster speeds…";
+"Position" = "Position";
 "Position:" = "Position:";
 "Prefer:" = "Prefer:";
 "Preferred Speed (%g×)" = "Preferred Speed (%g×)";

@@ -63,7 +63,7 @@ To build it yourself:
 ## Features
 
 - **Formats:** MP4, MOV, M4V and 3GP natively; MKV/WebM through a built-in parser; AVI, VOB, TS, FLV, WMV, RealMedia, MXF and more through FFmpeg. AV1 (MP4, MKV, WebM, IVF) plays on every Apple silicon Mac: the hardware decoder on M3 and later, the bundled dav1d decoder on M1 and M2. Sound-only files show a waveform.
-- **Seeking:** exact frames, frame stepping, and a preview picture on the seek bar.
+- **Seeking:** exact frames, frame stepping, and a preview picture on the seek bar. The info panel (I) shows the frame number, "Frame 53 of 247", and follows each step; files played through FFmpeg show an estimate marked ≈.
 - **Speed:** change it while playing with no pause or mute and pitch kept. The right-hand time can show the time left at the current speed.
 - **Captions:** embedded tracks, Matroska text tracks, and `.srt`/`.vtt`/`.ass` files beside the video or in `Subs`. Drop one on the video, or use File › Add Subtitle File… (⇧⌘O). = and − make subtitles larger or smaller (50–300 %, kept), 0 resets. The subtitles button also lists the audio tracks.
 - **Audio tracks:** Playback › Audio Track lists every track of a file; B goes to the next. Some switch at once, others reopen on the same second.

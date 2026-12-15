@@ -123,6 +123,7 @@
 "For recordings made over the speakers: where you delete part of the Mac's track, that sound is also taken out of the microphone track, as far as it can be. It can thin a voice that talks over it. Not needed with headphones." = "스피커로 재생하며 녹음한 경우용: Mac 트랙의 일부를 삭제하면 그 소리를 마이크 트랙에서도 가능한 만큼 제거합니다. 그 위에 말하는 목소리가 얇아질 수 있습니다. 헤드폰을 쓰면 필요 없습니다.";
 "Format" = "포맷";
 "Format:" = "포맷:";
+"Frame" = "프레임";
 "Frame rate" = "프레임 속도";
 "Full license texts: Help › %@" = "전체 라이선스 텍스트: 도움말 › %@";
 "Full screen" = "전체 화면";
@@ -255,6 +256,7 @@
 "Playlist Hidden" = "재생 목록 가림";
 "Playlist Shown" = "재생 목록 표시";
 "Playlist and info" = "재생 목록과 정보";
+"Position" = "위치";
 "Prefer:" = "우선:";
 "Preferred Speed (%g×)" = "선호 속도 (%g×)";
 "Press C to show them. FFWD finds subtitle files beside the video, or drop one on the picture to use it at once." = "C 키를 눌러 표시하세요. FFWD은 비디오 옆에 있는 자막 파일을 찾으며, 화면에 파일을 끌어다 놓으면 바로 사용할 수 있습니다.";

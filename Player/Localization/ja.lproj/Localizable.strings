@@ -123,6 +123,7 @@
 "For recordings made over the speakers: where you delete part of the Mac's track, that sound is also taken out of the microphone track, as far as it can be. It can thin a voice that talks over it. Not needed with headphones." = "スピーカーで鳴らしながら録音した場合用: Mac のトラックの一部を削除すると、その音をマイクのトラックからもできる限り取り除きます。その上で話している声が薄くなることがあります。ヘッドフォン使用時は不要です。";
 "Format" = "フォーマット";
 "Format:" = "フォーマット:";
+"Frame" = "フレーム";
 "Frame rate" = "フレームレート";
 "Full license texts: Help › %@" = "ライセンス全文: ヘルプ › %@";
 "Full screen" = "フルスクリーン";
@@ -255,6 +256,7 @@
 "Playlist Hidden" = "プレイリストを非表示";
 "Playlist Shown" = "プレイリストを表示";
 "Playlist and info" = "プレイリストと情報";
+"Position" = "位置";
 "Prefer:" = "優先：";
 "Preferred Speed (%g×)" = "優先する速度 (%g×)";
 "Press C to show them. FFWD finds subtitle files beside the video, or drop one on the picture to use it at once." = "Cキーで表示します。FFWDはビデオと同じ場所にある字幕ファイルを探します。画面にドロップすればすぐに使えます。";

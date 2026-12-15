@@ -123,6 +123,7 @@
 "For recordings made over the speakers: where you delete part of the Mac's track, that sound is also taken out of the microphone track, as far as it can be. It can thin a voice that talks over it. Not needed with headphones." = "适用于通过扬声器播放时的录音：删除 Mac 轨道的某一段时，也会尽可能从麦克风轨道中去除该声音。可能会使叠在其上的人声变薄。使用耳机时无需此项。";
 "Format" = "格式";
 "Format:" = "格式：";
+"Frame" = "帧";
 "Frame rate" = "帧率";
 "Full license texts: Help › %@" = "完整许可文本：帮助 › %@";
 "Full screen" = "全屏幕";
@@ -255,6 +256,7 @@
 "Playlist Hidden" = "播放列表已隐藏";
 "Playlist Shown" = "播放列表已显示";
 "Playlist and info" = "播放列表与信息";
+"Position" = "位置";
 "Prefer:" = "优先：";
 "Preferred Speed (%g×)" = "偏好速度 (%g×)";
 "Press C to show them. FFWD finds subtitle files beside the video, or drop one on the picture to use it at once." = "按 C 键显示字幕。FFWD 会在视频旁边查找字幕文件，也可以把字幕文件拖到画面上立即使用。";
