@@ -7,6 +7,27 @@
     <language>en</language>
     <!-- items: newest first -->
     <item>
+      <title>Version 0.5.4</title>
+      <pubDate>Tue, 15 Dec 2026 01:37:35 +0000</pubDate>
+      <sparkle:version>35</sparkle:version>
+      <sparkle:shortVersionString>0.5.4</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
+      <description><![CDATA[<meta name="color-scheme" content="light dark">
+<style>body{font:13px -apple-system,system-ui,sans-serif}h3{font-size:14px;margin:14px 0 2px}p{margin:0 0 6px}ul{margin:4px 0 0;padding-left:18px}li{margin:1px 0}</style>
+<h3>Closing a video</h3>
+<p>File › Close (⌘W) in a playlist takes the video out and plays the next one. On the last video it closes the window, and an open Library stays open in its own window. FFWD keeps running after its last window closes, using next to nothing; click its Dock icon for an empty player, or ⌘Q to quit.</p>
+<h3>Undo for videos</h3>
+<p>Edit › Undo (⌘Z) takes back opening, switching or closing a video, and Redo (⇧⌘Z) does it again. A closed window comes back where it was, at the same moment in the video.</p>
+<h3>A clearer About window</h3>
+<p>About FFWD now lists the website, the source code and the license, then each bundled library with its license. The © line opens amplifyinteractions.com.</p>
+<ul>
+<li>⌘W now closes a video while it plays, not only when paused, and closes the Library when it is the only window.</li>
+<li>⌥R replaces the video in front with the one before it.</li>
+<li>Closing the last window no longer quits FFWD or closes an open Library.</li>
+</ul>]]></description>
+      <enclosure url="https://github.com/Mstormer/FFWD/releases/download/update-files/FFWD-0.5.4-update.zip" type="application/zip" sparkle:edSignature="NRjACcXNLjJpXSCdZQevxy/Eg2aI7Te7UrIlZfsGbYnnpiW2V5NmHG/ebm0t8kwhCx38rgsuRxFfzAoZOIXZAg==" length="18386352"/>
+    </item>
+    <item>
       <title>Version 0.5.3</title>
       <pubDate>Mon, 14 Dec 2026 17:13:02 +0000</pubDate>
       <sparkle:version>34</sparkle:version>
