@@ -56,3 +56,25 @@ The first three are cheap, about an hour:
 - README and Help say what each choice does.
 
 **Open questions for the owner:** the exact menu names, whether Vivid becomes the default on SDR screens, and whether it needs a strength slider.
+
+## Waiting for the owner's go
+
+### Site link on the blank player (mockup approved 2026-12-14; owner: "will add when the time is right")
+
+**What.** A link symbol in the blank player's top right corner that opens https://amplifyinteractions.com in the browser. Nothing else: no text, no circle behind it.
+
+**Look (as in the approved mockup):**
+- SF Symbol `link`, semibold, drawn in a 15 × 15 pt box so it looks as tall as the window buttons (12 pt across); its diagonal shape needs the bigger box.
+- Centred on the window buttons' row (15 pt down from the top), 12 pt in from the right edge.
+- White at 55 % while the pointer is over the window; 95 % with the pointer on the symbol. No underline, no backing.
+- Tooltip and VoiceOver label: "amplifyinteractions.com".
+- Mockups: `Docs/mockups/mockup-site-link.png` (away, over the window, on the symbol) and `mockup-site-link-zoom.png` (beside the window buttons). Made by `Bench/linkmock` (a real blank window with the symbol added, captured parked; the window buttons and the dark fill are painted in because a parked capture has neither).
+
+**When it shows:**
+- Only on the blank player: before any video is added (`PlayerWindowController.isEmpty` / `showPrompt`); gone for good once `show(_:)` fills the window (`dropBackdrop` is the natural place to remove it).
+- Only while the pointer is over the window (fade in and out with the window buttons, `setWindowButtons`; `Motion.d` for Reduce Motion).
+- Never while the info panel or the Library lies in that corner (the Library inside the player on the right, or along the top-right area; the info panel's frame), so it never sits on top of either.
+
+**How:** a small `NSButton` (image only, `isBordered = false`) in `PlayerWindowController.host` above the backdrop, added in `showPrompt`, with a tracking area for the hover brightness; `NSWorkspace.shared.open`. No setting, so no HUD badge. Not in the shortcut table (not a command); check it doesn't take keyboard focus from the drop box.
+
+**Done when:** it shows and hides by the rules above in the real app, a parked capture matches the mockup, and README mentions it.
