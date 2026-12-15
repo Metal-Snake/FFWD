@@ -71,12 +71,21 @@ if ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != nil {
     let before = Library.shared.panel.window.map { $0.convertToScreen(Library.shared.panel.convert(Library.shared.panel.bounds, to: nil)) }
     with?.window?.close()
     let after = Library.shared.panel.window.map { $0.convertToScreen(Library.shared.panel.convert(Library.shared.panel.bounds, to: nil)) }
-    check(Library.shared.standsAlone, "at once, with no gap, the Library is in its own window")
-    check(before != nil && before?.size == after?.size, "the same size (the harness parks it elsewhere) (\(before.map { "\($0)" } ?? "-") → \(after.map { "\($0)" } ?? "-"))")
+    check(Library.shared.standsAlone, "at once, with no gap, the Library stands on its own (\(Library.shared.leftBehind ? "the drawer, left where it was" : "its own window"))")
+    check(before != nil && before == after, "in the same place and size on screen (\(before.map { "\($0)" } ?? "-") → \(after.map { "\($0)" } ?? "-"))")
     spin(0.8)
     check(players().isEmpty, "no player is left")
     check(Library.shared.standsAlone, "the Library stays open in its own window")
     check(!d.applicationShouldTerminateAfterLastWindowClosed(app), "and FFWD does not quit")
+    for edge in [Library.Place.bottom, .right] {           // the bottom drawer kept its 8-pt top inset and shifted when it changed windows
+        d.open([a]); spin(1); Library.shared.move(to: edge); spin(1.2)
+        let p0 = Library.shared.panel.window.map { $0.convertToScreen(Library.shared.panel.convert(Library.shared.panel.bounds, to: nil)) }
+        players().first?.window?.close()
+        let p1 = Library.shared.panel.window.map { $0.convertToScreen(Library.shared.panel.convert(Library.shared.panel.bounds, to: nil)) }
+        check(Library.shared.standsAlone && p0 != nil && p0 == p1, "\(edge): ⌘W leaves the Library in place (\(p0.map { "\($0)" } ?? "-") → \(p1.map { "\($0)" } ?? "-"))")
+        spin(0.5)
+    }
+    Library.shared.move(to: .left); spin(0.5)
     d.open([b]); spin(1); Library.shared.settle(); spin(1)   // what Library.playerOpened does in the app (it skips a harness: no bundle ID)
     check(players().count == 1 && Library.shared.isWith(players()[0]), "the next video opens and the Library docks with it again")
     // closed (contracted) Library: closing the last player quits

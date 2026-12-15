@@ -420,6 +420,29 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         // no other player to go to: straight into its own window where it is on screen now, so it never vanishes
         // (owner, 2026-12-14: it was gone for half a second, then came back)
         let others = ((NSApp.delegate as? AppDelegate)?.windows ?? []).contains { $0.window !== w && $0.window?.isVisible == true && !$0.inPiP }
+        // a drawer stays exactly as it is, where it is, only no longer held by the closing window: same corners, same
+        // insets (owner, 2026-12-14: as its own window its corners changed and the bottom one shifted up). The next player
+        // takes it back (`settle` → `detach` → `slideOut`).
+        if !others, !inside, let d = drawerMade, d.parent === w, d.isVisible {
+            w.removeChildWindow(d)
+            dockedIn = nil
+            panel.tucked = nil
+            d.orderFront(nil)
+            return
+        }
+        // lying inside the closing player: into the drawer's plain window at exactly the same place and size, with the
+        // same insets (owner, 2026-12-14: through the separate window it shifted and its corners changed)
+        if !others, inside, let pw = panel.window {
+            let onScreen = pw.convertToScreen(panel.convert(panel.bounds, to: nil))
+            dockedIn?.dockLibrary(nil, at: place, animated: false); inside = false; dockedIn = nil
+            let d = drawer
+            if let c = d.contentView { seat(in: c) }
+            panel.outside = true; panel.tucked = nil
+            d.setFrame(onScreen, display: true)
+            NSAnimationContext.runAnimationGroup { $0.duration = 0; d.animator().alphaValue = 1 }; d.alphaValue = 1
+            d.orderFront(nil)
+            return
+        }
         if !others, let pw = panel.window {
             let onScreen = pw.convertToScreen(panel.convert(panel.bounds, to: nil))
             if inside { dockedIn?.dockLibrary(nil, at: place, animated: false) }
@@ -468,7 +491,9 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     /// Open and sitting with this player (drawer or inside it).
     func isWith(_ wc: PlayerWindowController) -> Bool { isOpen && dockedIn === wc }
     /// Open in its own window, with no player beside it (tests).
-    var standsAlone: Bool { isOpen && floatingShown && dockedIn == nil }
+    var standsAlone: Bool { isOpen && dockedIn == nil && (floatingShown || leftBehind) }
+    /// The drawer still on show after its player closed, with no player to hold it.
+    var leftBehind: Bool { drawerMade.map { $0.isVisible && $0.parent == nil } ?? false }
     /// The caret is in the search field. Only then do the player's keys step aside; with the list or the bare panel
     /// active, Space, ← and → and every other player key still work the video (owner, 2026-12-13). The list keeps
     /// ↑, ↓, Return and Delete for itself (`LibraryTable.keyDown`).
@@ -1202,7 +1227,7 @@ final class LibraryPanel: NSView {
     /// window, where what shows through is the desktop, not the picture.
     var docked = true { didSet { restyle() } }
     var outside = false { didSet { restyle() } }
-    var tucked = NSRectEdge.maxX { didSet { if outside { restyle() } } }   // the drawer's side that meets the player: square corners there
+    var tucked: NSRectEdge? = .maxX { didSet { if outside { restyle() } } }   // the drawer's side that meets the player: square corners there (nil: none)
     private func restyle() {
         effect.blendingMode = docked && !outside ? .withinWindow : .behindWindow
         effect.layer?.cornerRadius = docked ? 10 : 0
@@ -1210,10 +1235,10 @@ final class LibraryPanel: NSView {
         if docked && outside { effect.maskImage = Self.mask(10, square: tucked) } else { effect.maskImage = nil }
     }
     /// A rounded shape for the drawer's see-through background (a layer's corner radius does not cut behind-window blur).
-    private static func mask(_ r: CGFloat, square: NSRectEdge) -> NSImage {
+    private static func mask(_ r: CGFloat, square: NSRectEdge?) -> NSImage {
         let i = NSImage(size: NSSize(width: r * 2 + 1, height: r * 2 + 1), flipped: false) { rect in
             var b = rect                                  // run past the square side, so only the far corners are round
-            switch square { case .maxX: b.size.width += r; case .minX: b.origin.x -= r; b.size.width += r; default: b.size.height += r }
+            switch square { case .maxX?: b.size.width += r; case .minX?: b.origin.x -= r; b.size.width += r; case nil: break; default: b.size.height += r }
             NSColor.black.setFill(); NSBezierPath(roundedRect: b, xRadius: r, yRadius: r).fill(); return true }
         i.capInsets = NSEdgeInsets(top: r, left: r, bottom: r, right: r); i.resizingMode = .stretch
         return i
