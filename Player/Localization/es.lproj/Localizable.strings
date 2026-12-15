@@ -48,6 +48,7 @@
 "Can't save the screenshot" = "No se puede guardar la captura";
 "Cancel" = "Cancelar";
 "Caption" = "Subtítulo";
+"Change Video" = "Cambio de vídeo";
 "Change speed while it plays" = "Cambia la velocidad mientras se reproduce";
 "Changing… macOS may ask you to confirm each change." = "Cambiando… macOS puede pedirte que confirmes cada cambio.";
 "Channels" = "Canales";
@@ -63,6 +64,7 @@
 "Click or drag on the bar; a small picture shows where you'll land. ← and → skip 5 seconds, comma and full stop step one frame." = "Haz clic o arrastra en la barra; una pequeña imagen muestra dónde llegarás. ← y → saltan 5 segundos; la coma y el punto avanzan un fotograma.";
 "Click the speed, or press [ and ]. Nothing pauses and voices keep their pitch. 1 to 4 jump to 1× to 4×." = "Haz clic en la velocidad o pulsa [ y ]. No se pausa nada y las voces mantienen su tono. Las teclas 1 a 4 eligen de 1× a 4×.";
 "Close" = "Cerrar";
+"Close Video" = "Cerrar vídeo";
 "Codec" = "Códec";
 "Colour" = "Color";
 "Container" = "Contenedor";
@@ -212,6 +214,7 @@
 "Open Most Recent" = "Abrir el más reciente";
 "Open URL" = "Abrir URL";
 "Open URL…" = "Abrir URL…";
+"Open Video" = "Abrir vídeo";
 "Open dialog at launch" = "Finestra Apri all’avvio";
 "Open dialog at launch: Off" = "Cuadro Abrir al iniciar: desactivado";
 "Open dialog at launch: On" = "Cuadro Abrir al iniciar: activado";

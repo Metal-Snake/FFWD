@@ -77,6 +77,14 @@ if ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != nil {
     check(players().isEmpty, "no player is left")
     check(Library.shared.standsAlone, "the Library stays open in its own window")
     check(!d.applicationShouldTerminateAfterLastWindowClosed(app), "and FFWD does not quit")
+    // ⌥R with only the Library open plays the most recent video (it typed ® into the search field, owner 2026-12-14)
+    NSDocumentController.shared.noteNewRecentDocumentURL(a)
+    if let ev = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .option, timestamp: 0, windowNumber: 0, context: nil,
+                                 characters: "®", charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15) {
+        let took = Library.shared.panel.performKeyEquivalent(with: ev); spin(1.5)
+        check(took && players().count == 1, "⌥R from the Library alone opens the most recent video (\(NSDocumentController.shared.recentDocumentURLs.count) recent)")
+        players().first?.window?.close(); spin(0.5)
+    }
     for edge in [Library.Place.bottom, .right] {           // the bottom drawer kept its 8-pt top inset and shifted when it changed windows
         d.open([a]); spin(1); Library.shared.move(to: edge); spin(1.2)
         let p0 = Library.shared.panel.window.map { $0.convertToScreen(Library.shared.panel.convert(Library.shared.panel.bounds, to: nil)) }
@@ -85,6 +93,9 @@ if ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != nil {
         check(Library.shared.standsAlone && p0 != nil && p0 == p1, "\(edge): ⌘W leaves the Library in place (\(p0.map { "\($0)" } ?? "-") → \(p1.map { "\($0)" } ?? "-"))")
         spin(0.5)
     }
+    // ⌘W with only the Library left closes it (owner, 2026-12-14: its drawer has no close button, so nothing happened)
+    if let lw = Library.shared.panel.window { lw.closeEvenFaded(nil); spin(0.4) }
+    check(!Library.shared.isOpen, "⌘W on the Library standing alone closes it")
     Library.shared.move(to: .left); spin(0.5)
     d.open([b]); spin(1); Library.shared.settle(); spin(1)   // what Library.playerOpened does in the app (it skips a harness: no bundle ID)
     check(players().count == 1 && Library.shared.isWith(players()[0]), "the next video opens and the Library docks with it again")
@@ -106,6 +117,31 @@ if ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != nil {
     Library.shared.move(to: .left); Library.shared.close(); spin(0.3)
     players().forEach { $0.window?.close() }; spin(0.3)
 } else { print("skip the Library cases: set CFFIXED_USER_HOME") }
+// Undo and Redo for videos (owner, 2026-12-14): a change in a window, a close, and both again
+do {
+    let h = VideoHistory.shared
+    func path(_ u: URL?) -> String? { u?.standardizedFileURL.path }
+    d.open([a]); spin(1.5)
+    let w = players().first
+    w?.show([b]); spin(1.5)
+    check(path(w?.url) == path(b) && h.undoName != nil, "a change of video is a step (\(h.undoName ?? "-"))")
+    h.undo(); spin(1.5)
+    check(players().count == 1 && path(players().first?.url) == path(a), "Undo brings the first video back in the same window")
+    h.redo(); spin(1.5)
+    check(players().count == 1 && path(players().first?.url) == path(b), "Redo goes to the second again")
+    let f = players().first?.window?.frame
+    players().first?.window?.close(); spin(0.8)
+    check(players().isEmpty && h.undoName != nil, "closing the window is a step (\(h.undoName ?? "-"))")
+    h.undo(); spin(1.5)
+    print("  after undo of close:", players().map { "\($0.url?.lastPathComponent ?? "-") \($0.window?.frame ?? .zero) visible \($0.window?.isVisible == true)" }, "was", f ?? .zero, "undo next:", h.undoName ?? "-")
+    check(players().count == 1 && path(players().first?.url) == path(b) && players().first?.window?.frame.size == f?.size, "Undo opens the window again, same video, same place")
+    h.redo(); spin(0.8)
+    check(players().isEmpty, "Redo closes it again")
+    h.undo(); spin(1.5); h.undo(); spin(1.5)
+    print("  after two undos:", players().map { "\($0.url?.lastPathComponent ?? "-")" }, "undo next:", h.undoName ?? "-", "redo next:", h.redoName ?? "-")
+    check(players().count == 1 && path(players().first?.url) == path(a), "Undo twice: back to the first video")
+    players().forEach { $0.window?.close() }; spin(0.5)
+}
 // nothing open: no player kept alive, and nothing ticking
 players().forEach { $0.window?.close() }; spin(3)
 observers.forEach { NotificationCenter.default.removeObserver($0) }; observers = []; testWindow = nil   // the harness's own hold on the last window

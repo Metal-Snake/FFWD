@@ -71,6 +71,7 @@
 "Cancelled" = "Cancelled";
 "Cancelling…" = "Cancelling…";
 "Caption" = "Caption";
+"Change Video" = "Change Video";
 "Change speed while it plays" = "Change speed while it plays";
 "Changing… macOS may ask you to confirm each change." = "Changing… macOS may ask you to confirm each change.";
 "Channels" = "Channels";
@@ -91,6 +92,7 @@
 "Click or drag on the bar; a small picture shows where you'll land. ← and → skip 5 seconds, comma and full stop step one frame." = "Click or drag on the bar; a small picture shows where you'll land. ← and → skip 5 seconds, comma and full stop step one frame.";
 "Click the speed, or press [ and ]. Nothing pauses and voices keep their pitch. 1 to 4 jump to 1× to 4×." = "Click the speed, or press [ and ]. Nothing pauses and voices keep their pitch. 1 to 4 jump to 1× to 4×.";
 "Close" = "Close";
+"Close Video" = "Close Video";
 "Close the Library" = "Close the Library";
 "Codec" = "Codec";
 "Colour" = "Colour";
@@ -318,6 +320,7 @@
 "Open Safari Settings" = "Open Safari Settings";
 "Open URL" = "Open URL";
 "Open URL…" = "Open URL…";
+"Open Video" = "Open Video";
 "Open dialog at launch" = "Open dialog at launch";
 "Open dialog at launch: Off" = "Open dialog at launch: Off";
 "Open dialog at launch: On" = "Open dialog at launch: On";

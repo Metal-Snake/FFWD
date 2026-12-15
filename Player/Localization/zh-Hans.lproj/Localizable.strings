@@ -48,6 +48,7 @@
 "Can't save the screenshot" = "无法存储截图";
 "Cancel" = "取消";
 "Caption" = "字幕";
+"Change Video" = "切换视频";
 "Change speed while it plays" = "播放时更改速度";
 "Changing… macOS may ask you to confirm each change." = "正在更改… macOS 可能会要求你确认每项更改。";
 "Channels" = "声道";
@@ -63,6 +64,7 @@
 "Click or drag on the bar; a small picture shows where you'll land. ← and → skip 5 seconds, comma and full stop step one frame." = "在进度条上点按或拖移，小图会显示将要到达的位置。← 和 → 跳过 5 秒，逗号和句号逐帧移动。";
 "Click the speed, or press [ and ]. Nothing pauses and voices keep their pitch. 1 to 4 jump to 1× to 4×." = "点按速度，或按 [ 和 ]。不会暂停，人声音调也保持不变。按 1 到 4 可直接切换到 1× 到 4×。";
 "Close" = "关闭";
+"Close Video" = "关闭视频";
 "Codec" = "编解码器";
 "Colour" = "颜色";
 "Container" = "容器";
@@ -212,6 +214,7 @@
 "Open Most Recent" = "打开最近的";
 "Open URL" = "打开 URL";
 "Open URL…" = "打开 URL…";
+"Open Video" = "打开视频";
 "Open dialog at launch" = "启动时显示“打开”对话框";
 "Open dialog at launch: Off" = "启动时的“打开”对话框：关";
 "Open dialog at launch: On" = "启动时的“打开”对话框：开";

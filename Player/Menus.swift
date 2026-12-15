@@ -358,26 +358,37 @@ extension AppDelegate: NSMenuDelegate {
 
     @objc func clearRecents(_ s: Any?) { NSDocumentController.shared.clearRecentDocuments(s) }
 
-    /// The most recently opened video that isn't already on screen (or the newest one, if all are). Pressed again
-    /// while that window is still in front, the one opened before it, in the same window, back through the list
-    /// (macOS keeps 10 by default); a beep past the oldest. The list is the one from the first press, since each open reorders it.
+    /// Open Most Recent (⌥R). With a video in front (or the Library's player, the Library in front) it replaces that
+    /// video with the one opened before it, and each press goes one further back through Open Recent, in that same
+    /// window (owner, 2026-12-14: a second player came up instead, whenever the walk's window had lost the keys or moved
+    /// on). Files on show in other windows are skipped; a beep past the oldest. With no video in front (none open, or a
+    /// blank window) it opens the most recent one not on show. The list is the one from the first press of a walk,
+    /// since each open reorders it.
     private static var recentWalk: (list: [URL], i: Int, wc: PlayerWindowController)?
     @objc func openMostRecent(_ s: Any?) {
-        func same(_ a: URL?, _ b: URL) -> Bool { a?.standardizedFileURL.path == b.standardizedFileURL.path }
-        if let w = Self.recentWalk, windows.contains(where: { $0 === w.wc }), w.wc.window?.isKeyWindow == true, same(w.wc.url, w.list[w.i]) {
-            let others = Set(windows.filter { $0 !== w.wc }.compactMap { $0.url?.standardizedFileURL.path })
-            guard let n = w.list.indices.first(where: { $0 > w.i && !others.contains(w.list[$0].standardizedFileURL.path) && FileManager.default.fileExists(atPath: w.list[$0].path) })
+        func path(_ u: URL) -> String { u.standardizedFileURL.path }
+        let key = NSApp.keyWindow
+        let front = windows.first { $0.window === key } ?? (Library.made && key != nil && Library.shared.owns(key!) ? Library.shared.keyTarget() : nil)
+        if let wc = front, !wc.isEmpty, let cur = wc.url {
+            let list: [URL], i: Int
+            if let w = Self.recentWalk, w.wc === wc, w.list.indices.contains(w.i), path(w.list[w.i]) == path(cur) { list = w.list; i = w.i }
+            else {
+                list = NSDocumentController.shared.recentDocumentURLs
+                i = list.firstIndex { path($0) == path(cur) } ?? -1
+            }
+            let others = Set(windows.filter { $0 !== wc }.compactMap { $0.url.map(path) })
+            guard let n = list.indices.first(where: { $0 > i && path(list[$0]) != path(cur) && !others.contains(path(list[$0])) && FileManager.default.fileExists(atPath: list[$0].path) })
             else { NSSound.beep(); return }
-            Self.recentWalk?.i = n
-            NSDocumentController.shared.noteNewRecentDocumentURL(w.list[n])
-            w.wc.show([w.list[n]])
+            Self.recentWalk = (list, n, wc)
+            NSDocumentController.shared.noteNewRecentDocumentURL(list[n])
+            wc.show([list[n]])
             return
         }
         let urls = NSDocumentController.shared.recentDocumentURLs.filter { FileManager.default.fileExists(atPath: $0.path) }
-        let openPaths = Set(windows.compactMap { $0.url?.standardizedFileURL.path })
-        guard let i = urls.firstIndex(where: { !openPaths.contains($0.standardizedFileURL.path) }) ?? urls.indices.first else { NSSound.beep(); return }
+        let openPaths = Set(windows.compactMap { $0.url.map(path) })
+        guard let i = urls.firstIndex(where: { !openPaths.contains(path($0)) }) ?? urls.indices.first else { NSSound.beep(); return }
         open(urls[i])
-        Self.recentWalk = windows.first(where: { same($0.url, urls[i]) }).map { (urls, i, $0) }
+        Self.recentWalk = windows.first(where: { $0.url.map(path) == path(urls[i]) }).map { (urls, i, $0) }
     }
 
     /// Table rows for the app-level commands (they work with no video open).
@@ -420,6 +431,13 @@ extension AppDelegate: NSMenuDelegate {
         if !item.keyEquivalent.isEmpty, !item.keyEquivalentModifierMask.contains(.command),
            let w = NSApp.keyWindow, Library.typingNow || !(w.windowController is PlayerWindowController || Library.holdsNow(w)) { return false }
         if let c = item.representedObject as? Command, c.action == .openMostRecent { return !NSDocumentController.shared.recentDocumentURLs.isEmpty }
+        if item.action == #selector(undoEdit(_:)) || item.action == #selector(redoEdit(_:)) {
+            let undo = item.action == #selector(undoEdit(_:))
+            if let t = NSApp.keyWindow?.firstResponder as? NSTextView, let u = t.undoManager, undo ? u.canUndo : u.canRedo { item.title = undo ? L("Undo") : L("Redo"); return true }
+            let name = undo ? VideoHistory.shared.undoName : VideoHistory.shared.redoName
+            item.title = name.map { String(format: undo ? L("Undo %@") : L("Redo %@"), $0) } ?? (undo ? L("Undo") : L("Redo"))
+            return name != nil
+        }
         return true
     }
 
@@ -440,6 +458,7 @@ extension NSWindow {
     /// `performClose` does nothing while the close button is faded out, which the player does while a
     /// video plays (owner, 2026-12-14: ⌘W only worked when paused). Asks the delegate as performClose would.
     @objc func closeEvenFaded(_ s: Any?) {
+        if Library.made, Library.shared.owns(self) { Library.shared.close(); return }   // its drawer has no close button (owner, 2026-12-14)
         if let pc = windowController as? PlayerWindowController, pc.closeVideo() { return }   // a playlist, or the last video
         guard let b = standardWindowButton(.closeButton), b.alphaValue < 0.01, styleMask.contains(.closable) else { performClose(s); return }
         if let d = delegate, d.responds(to: #selector(NSWindowDelegate.windowShouldClose(_:))), d.windowShouldClose?(self) == false { return }

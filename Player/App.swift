@@ -83,6 +83,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         present(PlayerWindowController(urls: items))
     }
 
+    /// Undo of a close: the window again, where it was, with what it had.
+    func reopenWindow(_ s: VideoHistory.Snap, ref: VideoHistory.Ref) {
+        let wc = PlayerWindowController(urls: s.items, start: s.current, at: s.at, playing: s.playing)
+        wc.ref = ref; ref.wc = wc
+        if ref.frame.width > 0 { wc.window?.setFrame(ref.frame, display: false) }
+        present(wc)
+    }
+
+    /// Edit › Undo and Redo when no recorder window is in front: typing in a text field first, then `VideoHistory`.
+    @objc func undoEdit(_ s: Any?) {
+        if let t = NSApp.keyWindow?.firstResponder as? NSTextView, let u = t.undoManager, u.canUndo { u.undo(); return }
+        VideoHistory.shared.undo()
+    }
+    @objc func redoEdit(_ s: Any?) {
+        if let t = NSApp.keyWindow?.firstResponder as? NSTextView, let u = t.undoManager, u.canRedo { u.redo(); return }
+        VideoHistory.shared.redo()
+    }
+
     private func present(_ wc: PlayerWindowController) {
         windows.append(wc)
         wc.onClose = { [weak self, weak wc] in
@@ -90,6 +108,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             windows.removeAll { $0 === wc }
         }
         wc.onOpen = { [weak self] in self?.openDocument(nil) }
+        if !wc.isEmpty {                                  // Undo closes it again (nothing is recorded while Undo itself reopens one)
+            VideoHistory.shared.record(wc.ref, L("Open Video"), before: nil,
+                                       after: VideoHistory.Snap(items: wc.items, current: wc.current, at: 0, playing: OpenPrefs.autoplay))
+        }
         if let w = wc.window { Self.beforeShowing?(w) }
         wc.showWindow(nil)
         // not under the Open panel at launch: that case starts it once the panel has gone
@@ -228,6 +250,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 // MARK: - Window
 
+/// Undo and Redo (⌘Z, ⇧⌘Z) for what happens to the videos (owner, 2026-12-14): opening one, switching to another
+/// (Next/Previous, a pick in the playlist, Open Most Recent, a drop, a Library pick), taking one out of a playlist and
+/// closing a window. A step remembers each window's videos, which one was up, where it was and whether it played, before
+/// and after; undoing a close opens the window again where it was. Playing on to the next video by itself is not a step.
+/// The recorder's own edits keep ⌘Z while its window is in front, and a text field keeps its typing.
+final class VideoHistory {
+    static let shared = VideoHistory()
+    /// One player window, kept across a close and its undo (the window that comes back is a new one).
+    final class Ref { weak var wc: PlayerWindowController?; var frame = NSRect.zero }
+    struct Snap { var items: [URL]; var current: Int; var at: Double; var playing: Bool }
+    struct Step { let ref: Ref; let name: String; let before: Snap?; let after: Snap? }   // nil: no window
+    private var undos: [Step] = [], redos: [Step] = []
+    private var applying = false
+    func record(_ ref: Ref, _ name: String, before: Snap?, after: Snap?) {
+        guard !applying, before != nil || after != nil else { return }
+        undos.append(Step(ref: ref, name: name, before: before, after: after))
+        if undos.count > 50 { undos.removeFirst() }
+        redos.removeAll()
+    }
+    var undoName: String? { undos.last?.name }
+    var redoName: String? { redos.last?.name }
+    func undo() { guard let s = undos.popLast() else { NSSound.beep(); return }; apply(s.ref, s.before); redos.append(s) }
+    func redo() { guard let s = redos.popLast() else { NSSound.beep(); return }; apply(s.ref, s.after); undos.append(s) }
+    private func apply(_ ref: Ref, _ snap: Snap?) {
+        applying = true; defer { applying = false }
+        guard let snap else { ref.wc?.window?.close(); return }
+        if let wc = ref.wc, wc.window?.isVisible == true { wc.restore(snap) } else { (NSApp.delegate as? AppDelegate)?.reopenWindow(snap, ref: ref) }
+        ref.wc?.window?.makeKeyAndOrderFront(nil)
+    }
+}
+
 final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     var onClose: (() -> Void)?
     /// Asked when the last video of the window ends; true: handled (the Library, on Play All, plays its next file).
@@ -256,7 +309,34 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     convenience init(url: URL) { self.init(urls: [url]) }
 
-    init(urls: [URL], start: Int = 0) {
+    /// This window in Undo and Redo (`VideoHistory`).
+    var ref = VideoHistory.Ref()
+    /// What Undo and Redo bring back: the videos, the one up, where it is, whether it plays (nil: a blank window).
+    var snap: VideoHistory.Snap? {
+        guard !isEmpty else { return nil }
+        let st = view.reopenState
+        return VideoHistory.Snap(items: items, current: current, at: st.at, playing: st.playing)
+    }
+    /// Records a change made by `change` as one Undo step.
+    private func undoable(_ name: String, _ change: () -> Void) {
+        let before = snap
+        change()
+        VideoHistory.shared.record(ref, name, before: before, after: snap)
+    }
+    /// The window as a step left it (Undo, Redo).
+    func restore(_ s: VideoHistory.Snap) {
+        prompt?.removeFromSuperview(); prompt = nil
+        dropBackdrop()
+        items = s.items
+        current = min(max(0, s.current), items.count - 1)
+        list.set(items, current: current)
+        list.isHidden = items.count < 2 || inPiP
+        host.needsLayout = true
+        updateMenuKeys()
+        play(current, autoplay: s.playing, start: s.at)
+    }
+
+    init(urls: [URL], start: Int = 0, at: Double? = nil, playing: Bool? = nil) {
         items = urls
         current = start
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
@@ -279,11 +359,16 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         host.addSubview(list)
         host.onDrop = { [weak self] urls in self?.handleDrop(urls) }
         host.hasVideo = { [weak self] in self?.isEmpty == false }
-        list.onPick = { [weak self] i in self?.play(i) }
+        list.onPick = { [weak self] i in self?.undoable(L("Change Video")) { self?.play(i) } }
         list.set(items, current: current)
         list.isHidden = items.count < 2
         install(view)
-        if let url { view.startPaused = !OpenPrefs.autoplay; view.load(url) } else { showPrompt() }
+        ref.wc = self
+        if let url {
+            view.startPaused = !(playing ?? OpenPrefs.autoplay)
+            if let at { view.startAt = at }
+            view.load(url)
+        } else { showPrompt() }
         Library.playerOpened()                         // the Library, if it was left open, docks in the newest player
     }
 
@@ -364,7 +449,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     /// Switch to another video in the list, keeping volume, mute and the info panel as they were. If the
     /// player was paused it stays paused, and the new video isn't opened until Play.
-    func play(_ i: Int, autoplay: Bool? = nil, opening: Bool = false) {
+    func play(_ i: Int, autoplay: Bool? = nil, opening: Bool = false, start: Double? = nil) {
         guard items.indices.contains(i) else { return }
         let url = items[i]
         let old = view
@@ -384,7 +469,10 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         view = v
         install(v)
         list.select(i)
-        if playing {
+        if let start {                                      // Undo or Redo: where it was, playing or not
+            v.startAt = start; v.startPaused = !playing
+            v.load(url)
+        } else if playing {
             if opening, !OpenPrefs.autoplay { v.startPaused = true }   // just opened, and the user wants it to wait for Play
             v.load(url)
             if list.isHidden { v.announce("\(i + 1) of \(items.count): \(url.deletingPathExtension().lastPathComponent)") }
@@ -422,7 +510,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private func step(_ by: Int) {
         let i = current + by
         guard items.indices.contains(i) else { NSSound.beep(); return }
-        play(i)
+        undoable(L("Change Video")) { play(i) }
     }
 
     func togglePlaylist() {
@@ -455,6 +543,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     /// These videos (already expanded; one may be a web address) in place of what the window had, playing the first.
     func show(_ found: [URL]) {
         guard !found.isEmpty else { return }
+        let before = snap
+        defer { VideoHistory.shared.record(ref, before == nil ? L("Open Video") : L("Change Video"), before: before, after: snap) }
         prompt?.removeFromSuperview(); prompt = nil
         dropBackdrop()
         if window?.minSize == PlayerSize.blankMinimum { window?.minSize = NSSize(width: 200, height: 112) }
@@ -525,7 +615,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     /// otherwise false, and the window closes. The Library, if open, stays open (in its own window when it was docked
     /// here); with it closed, closing the last window quits.
     func closeVideo() -> Bool {
-        if items.count > 1 { dropCurrent(); return true }
+        if items.count > 1 { undoable(L("Close Video")) { dropCurrent() }; return true }
         return false
     }
 
@@ -550,7 +640,11 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     func windowWillEnterFullScreen(_ n: Notification) { window?.resizeIncrements = NSSize(width: 1, height: 1) }   // clears contentAspectRatio
     func windowDidExitFullScreen(_ n: Notification) { view.fitWindow() }
     func windowDidFailToEnterFullScreen(_ w: NSWindow) { view.fitWindow() }
-    func windowWillClose(_ n: Notification) { rememberSize(); if let p = view.webPage { WebCache.windowClosed(p) }; view.teardown(); onClose?() }
+    func windowWillClose(_ n: Notification) {
+        if let w = window { ref.frame = w.frame }
+        VideoHistory.shared.record(ref, L("Close Video"), before: snap, after: nil)
+        if ref.wc === self { ref.wc = nil }                // Undo opens a new window: AppKit may keep this controller a while
+        rememberSize(); if let p = view.webPage { WebCache.windowClosed(p) }; view.teardown(); onClose?() }
     func windowDidEndLiveResize(_ n: Notification) { rememberSize() }
     /// A size the user chose, not full screen or Picture in Picture; the height follows each video's shape.
     private func rememberSize() {

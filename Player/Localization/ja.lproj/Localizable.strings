@@ -48,6 +48,7 @@
 "Can't save the screenshot" = "スクリーンショットを保存できません";
 "Cancel" = "キャンセル";
 "Caption" = "字幕";
+"Change Video" = "ビデオの切り替え";
 "Change speed while it plays" = "再生中に速度を変更します";
 "Changing… macOS may ask you to confirm each change." = "変更中… macOSが各変更の確認を求める場合があります。";
 "Channels" = "チャンネル";
@@ -63,6 +64,7 @@
 "Click or drag on the bar; a small picture shows where you'll land. ← and → skip 5 seconds, comma and full stop step one frame." = "バーをクリックまたはドラッグすると、移動先が小さな画像で表示されます。← と → で5秒スキップ、カンマとピリオドで1フレームずつ移動します。";
 "Click the speed, or press [ and ]. Nothing pauses and voices keep their pitch. 1 to 4 jump to 1× to 4×." = "速度をクリックするか、[ と ] を押します。一時停止されず、声の高さも保たれます。1〜4で1×〜4×にジャンプします。";
 "Close" = "閉じる";
+"Close Video" = "ビデオを閉じる";
 "Codec" = "コーデック";
 "Colour" = "カラー";
 "Container" = "コンテナ";
@@ -212,6 +214,7 @@
 "Open Most Recent" = "最近のものを開く";
 "Open URL" = "URLを開く";
 "Open URL…" = "URLを開く…";
+"Open Video" = "ビデオを開く";
 "Open dialog at launch" = "起動時に「開く」ダイアログ";
 "Open dialog at launch: Off" = "起動時の「開く」ダイアログ: オフ";
 "Open dialog at launch: On" = "起動時の「開く」ダイアログ: オン";

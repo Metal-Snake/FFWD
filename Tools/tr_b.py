@@ -1,4 +1,7 @@
 MORE = {
+"Change Video": ["Videowechsel","Changement de vidéo","Cambio de vídeo","Cambio video","Troca de vídeo","ビデオの切り替え","비디오 전환","切换视频"],
+"Open Video": ["Video öffnen","Ouverture de la vidéo","Abrir vídeo","Apertura video","Abrir vídeo","ビデオを開く","비디오 열기","打开视频"],
+"Close Video": ["Video schließen","Fermeture de la vidéo","Cerrar vídeo","Chiusura video","Fechar vídeo","ビデオを閉じる","비디오 닫기","关闭视频"],
 "Use the TV's volume on AirPlay": ["Bei AirPlay die Lautstärke des Fernsehers verwenden","Utilisez le volume du téléviseur avec AirPlay","Usa el volumen del televisor en AirPlay","Usa il volume del televisore con AirPlay","Use o volume da TV no AirPlay","AirPlayではテレビの音量を使ってください","AirPlay에서는 TV 음량을 사용하세요","使用 AirPlay 时请用电视的音量"],
 "Fit, Fill and Stretch don't apply on AirPlay": ["Einpassen, Füllen und Strecken wirken nicht bei AirPlay","Adapter, Remplir et Étirer ne s’appliquent pas à AirPlay","Ajustar, Rellenar y Estirar no se aplican en AirPlay","Adatta, Riempi ed Estendi non si applicano ad AirPlay","Ajustar, Preencher e Esticar não se aplicam ao AirPlay","フィット、フィル、引き伸ばしはAirPlayでは使えません","맞춤, 채우기, 늘이기는 AirPlay에 적용되지 않습니다","适应、填充和拉伸不适用于 AirPlay"],
 "Check for Updates…": ["Nach Updates suchen…","Rechercher les mises à jour…","Buscar actualizaciones…","Verifica aggiornamenti…","Buscar Atualizações…","アップデートを確認…","업데이트 확인…","检查更新…"],
