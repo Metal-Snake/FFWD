@@ -217,15 +217,28 @@ final class MediaIndex {
         return lo
     }
 
-    /// Decode index of the frame on screen at `seconds` (the last frame starting at or before it).
+    /// Decode index of the frame on screen at `seconds` (the last frame starting at or before it). To the nearest tick,
+    /// not down: a paused player reports its frame's exact start, which comes back a hair short in floating point and
+    /// named the frame before, so a step forward from it went nowhere (owner, 2026-12-14).
     func frame(at seconds: Double) -> Int {
-        let t = startPTS + Int64((seconds * Double(timescale)).rounded(.down))
+        let t = startPTS + Int64((seconds * Double(timescale)).rounded())
         var lo = 0, hi = byPTS.count - 1
         while lo < hi {
             let mid = (lo + hi + 1) / 2
             if samples[Int(byPTS[mid])].pts <= t { lo = mid } else { hi = mid - 1 }
         }
         return Int(byPTS[lo])
+    }
+
+    /// Place in presentation order (0 = the first picture) of the frame on screen at `seconds`; the pictures are `byPTS.count`.
+    func ordinal(at seconds: Double) -> Int {
+        let t = startPTS + Int64((seconds * Double(timescale)).rounded())
+        var lo = 0, hi = byPTS.count - 1
+        while lo < hi {
+            let mid = (lo + hi + 1) / 2
+            if samples[Int(byPTS[mid])].pts <= t { lo = mid } else { hi = mid - 1 }
+        }
+        return lo
     }
 
     /// Presentation-order neighbour of a decode index.
@@ -235,6 +248,14 @@ final class MediaIndex {
     }
 
     func seconds(_ d: Int) -> Double { Double(samples[d].pts - startPTS) / Double(timescale) }
+    /// The middle of frame `d`'s own time on screen (up to the next picture in presentation order). A player sent here
+    /// shows `d` itself: half the longest frame went past an 8 ms frame of a variable-rate screen recording into the
+    /// next one, so a frame step jumped one more (owner, 2026-12-14).
+    func middle(_ d: Int) -> Double {
+        guard let i = byPTS.firstIndex(of: Int32(d)) else { return seconds(d) + frameDuration * 0.5 }
+        let end = i + 1 < byPTS.count ? seconds(Int(byPTS[i + 1])) : seconds(d) + frameDuration
+        return seconds(d) + max(0, end - seconds(d)) * 0.5
+    }
 
     /// Sync sample a decode must start from to reach `d` (steps back one GOP for open-GOP leading pictures).
     func gopStart(for d: Int) -> Int {

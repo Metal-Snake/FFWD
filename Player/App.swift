@@ -1713,6 +1713,7 @@ final class PlayerView: NSView {
         if let h = waveHold, SeekWave.on, videoPeaks == nil, (backend as? AVPlayerPlayback)?.audibleTrackID.map({ $0 != h }) == true { applySeekWave() }   // the switched track is playing now
         if !waveTried, backend != nil, duration > 0 { waveTried = true; applySeekWave() }   // a video opened with the waveform seek bar on
         if CACurrentMediaTime() - lastSaved > 5, backend?.isPlaying == true { savePosition(now: false) }
+        noteFrame()
         if target == nil || trimmed, let b = backend {
             let t = trimmed ? shownSeconds : b.currentSeconds
             if controls.alphaValue > 0 { controls.setTime(t, playing: b.isPlaying || ffDrag?.resume == true) } else { controls.noteTime(t) }
@@ -1915,7 +1916,7 @@ final class PlayerView: NSView {
     private func syncPlayer(_ d: Int, gen g: Int, attempt: Int = 0) {
         guard let index else { return }
         Trace.log("app sync \(d) attempt \(attempt)")
-        backend?.seek(to: index.seconds(d) + index.frameDuration * 0.5) { [weak self] ok in
+        backend?.seek(to: index.middle(d)) { [weak self] ok in
             Trace.log("app sync done \(d) ok \(ok)")
             do {
                 guard let self, g == self.settleGen, !self.tornDown else { return }
@@ -2034,6 +2035,7 @@ final class PlayerView: NSView {
         if index == nil, let ff = backend as? FFPlayback { ff.step(n); wakeClock(); return }      // the step lands later: the clock stays fast a moment
         guard let d = currentFrame, let index else { return }
         seek(toFrame: index.step(d, by: n), settleAfter: 0.4)
+        noteFrame(force: true)
     }
 
     private func beginDrag() {
@@ -3448,6 +3450,32 @@ final class PlayerView: NSView {
         return out
     }
 
+    /// The info panel's Frame row: the frame on screen, counted from 1, of how many. Exact where there is a frame table
+    /// (MP4, MOV, Matroska); from the frame rate on a file FFmpeg plays (≈); none for web, AVPlayer or sound-only files.
+    /// Place of the frame on screen in presentation order (0 = first), where there is a frame table.
+    var frameOrdinal: Int? {
+        guard let index, !index.byPTS.isEmpty else { return nil }
+        if let d = target, let i = index.byPTS.firstIndex(of: Int32(d)) { return i }
+        return index.ordinal(at: shownSeconds)
+    }
+    private var lastFrameNote = 0.0
+    private func noteFrame(force: Bool = false) {
+        guard !infoPanel.isHidden else { return }
+        let playing = backend?.isPlaying == true
+        let now = CACurrentMediaTime()
+        if playing, !force, now - lastFrameNote < 0.25 { return }    // a few times a second while it plays
+        lastFrameNote = now
+        var line: String?
+        if let index, let o = frameOrdinal {
+            line = String(format: L("%@ of %@"), (o + 1).formatted(), index.byPTS.count.formatted())
+        } else if let ff = backend as? FFPlayback, ff.frameRate > 0 {
+            let n = Int((shownSeconds * ff.frameRate).rounded(.down)) + 1
+            let total = duration > 0 ? Int((duration * ff.frameRate).rounded()) : 0
+            line = "≈ " + (total > 0 ? String(format: L("%@ of %@"), min(n, total).formatted(), total.formatted()) : n.formatted())
+        }
+        infoPanel.setFrame(line)
+    }
+
     private func setInfo(_ on: Bool) {
         if !on { infoPinned = false }
         infoPanel.isHidden = !on
@@ -3459,6 +3487,7 @@ final class PlayerView: NSView {
             let info = await MediaInfo.load(url, mkv: self.mkv, decoder: self.decoderName)
             guard !Task.isCancelled else { return }
             self.infoPanel.show(info)
+            self.noteFrame(force: true)
             self.needsLayout = true
         }
     }

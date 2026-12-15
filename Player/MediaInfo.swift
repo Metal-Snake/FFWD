@@ -434,7 +434,19 @@ final class InfoPanel: NSView {
 
     static let width: CGFloat = 340
 
+    private var info: MediaInfo?
+    /// The frame on screen, as a row above the file's own (owner, 2026-12-14: for stepping with , and .); nil: no row.
+    private var frameLine: String?
+    func setFrame(_ line: String?) {
+        guard line != frameLine else { return }
+        frameLine = line
+        if let info { show(info) }
+    }
+
     func show(_ info: MediaInfo) {
+        self.info = info
+        var info = info
+        if let f = frameLine { info.sections.insert(MediaInfo.Section(title: L("Position"), rows: [(L("Frame"), f)]), at: 0) }
         let s = NSMutableAttributedString()
         let head: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.labelColor]
         let key: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]

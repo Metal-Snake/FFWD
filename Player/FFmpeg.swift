@@ -1108,6 +1108,9 @@ final class FFPlayback: Playback {
     let duration: Double
     let start: Double
     let displaySize: CGSize
+    /// Pictures a second, from the stream's average (else its base) rate; 0 when the file doesn't say. The info panel's
+    /// frame number on a file with no frame table is this × the time.
+    let frameRate: Double
     var frameDuration: Double { video.frameDuration }
     var onEnd: (() -> Void)?
     /// Harnesses: each picture handed to the layer (its stream time), on the decode queue.
@@ -1133,6 +1136,9 @@ final class FFPlayback: Playback {
         start = v.demux.startSeconds
         duration = v.demux.duration
         displaySize = v.displaySize
+        let st = v.demux.avStream.pointee
+        let fr = st.avg_frame_rate.num > 0 && st.avg_frame_rate.den > 0 ? st.avg_frame_rate : st.r_frame_rate
+        frameRate = fr.num > 0 && fr.den > 0 ? min(1000, av_q2d(fr)) : 0
         display.videoGravity = .resizeAspect; display.allowHDR()
         sync.addRenderer(display.sampleBufferRenderer)
         sound = source.flatMap { SyncedAudio(source: $0, sync: sync) }
