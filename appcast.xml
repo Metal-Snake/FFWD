@@ -7,6 +7,30 @@
     <language>en</language>
     <!-- items: newest first -->
     <item>
+      <title>Version 0.5.6</title>
+      <pubDate>Wed, 16 Dec 2026 05:44:43 +0000</pubDate>
+      <sparkle:version>37</sparkle:version>
+      <sparkle:shortVersionString>0.5.6</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
+      <description><![CDATA[<meta name="color-scheme" content="light dark">
+<style>body{font:13px -apple-system,system-ui,sans-serif}h3{font-size:14px;margin:14px 0 2px}p{margin:0 0 6px}ul{margin:4px 0 0;padding-left:18px}li{margin:1px 0}</style>
+<h3>Online subtitles</h3>
+<p>Search Online Subtitles… (⇧⌘D, or the subtitles button’s menu) finds subtitles for the video on OpenSubtitles and turns on the one you pick. No account needed: you get 5 downloads a day.</p>
+<h3>Info panel lines</h3>
+<p>Click a line in the info panel (I) to show only that line, tucked into the corner; click a heading to show only that section. Click again to show everything.</p>
+<h3>Dolby Vision in MKV</h3>
+<p>Dolby Vision profile 5 videos in MKV files now play in their true colours instead of green and purple, and so do their screenshots and previews. The info panel shows the Dolby Vision profile.</p>
+<ul>
+<li>The screen no longer goes to sleep while a video plays.</li>
+<li>Now Playing shows the video’s cover or a frame from it.</li>
+<li>Clicking the info panel no longer pauses the video or garbles its text.</li>
+<li>The info panel sits as far from the top as from the right.</li>
+<li>A smoother shade behind the controls.</li>
+<li>The Picture in Picture buttons are the same size and evenly placed.</li>
+</ul>]]></description>
+      <enclosure url="https://github.com/Mstormer/FFWD/releases/download/update-files/FFWD-0.5.6-update.zip" type="application/zip" sparkle:edSignature="jBXl685Xqo0NMUXMI13xZ4kHpgAc9CF03WsexnbOvqYFo4OVkBWyfYOao/GdshjlhZOtjFB/wOOcDbtmkkZsAw==" length="18536418"/>
+    </item>
+    <item>
       <title>Version 0.5.5</title>
       <pubDate>Tue, 15 Dec 2026 04:44:28 +0000</pubDate>
       <sparkle:version>36</sparkle:version>
