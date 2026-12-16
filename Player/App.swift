@@ -1362,7 +1362,8 @@ final class PlayerView: NSView {
         hud.frame = NSRect(x: bounds.midX - hw / 2, y: bounds.maxY - 80, width: hw, height: 32)
         status.frame = NSRect(x: bounds.midX - 160, y: bounds.midY - 16, width: 320, height: 32)
         captionOverlay.frame = bounds
-        let iw = min(infoPanel.fittingWidth, bounds.width - (pipOn() && infoPanel.isPinnedRow ? 80 : 24))   // PiP: clear of both buttons
+        infoPanel.compact = pipOn() && infoPanel.isPinnedRow                    // a pill as tall as PiP's buttons
+        let iw = min(infoPanel.fittingWidth, bounds.width - (infoPanel.compact ? 80 : 24))   // PiP: clear of both buttons
         let ih = infoPanel.fittingHeight
         // always as far from the top as from the right (owner 2026-12-15/16: first for a pinned row, then for every state).
         // PiP has its buttons in the top corners (24 pt, 8 pt in, `PiPChrome`): one pinned row sits in their row, left of the

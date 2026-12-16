@@ -164,6 +164,9 @@ if CommandLine.arguments.count > 2 {
         let tv = ip.textForTest as! NSTextView
         if let r = tv.string.range(of: "Container\t") { ip.clickForTest(line: String(tv.string[r])); spin(0.6) }
         let f = ip.convert(ip.bounds, to: c), gap = b.minX - f.maxX
+        check(f.height == b.height, "PiP: the pinned row is as tall as the buttons (\(f.height) / \(b.height))")
+        let tvf = (ip.textForTest as! NSTextView).convert((ip.textForTest as! NSTextView).bounds, to: c)
+        check(abs(tvf.midY - b.midY) <= 1, "PiP: its text is centred on the buttons' middle (\(tvf.midY) / \(b.midY))")
         check(abs(f.maxY - b.maxY) < 0.5 && abs(gap - 8) < 0.5, "PiP: a pinned row sits in the buttons' row, \(gap) pt left of the touch button, tops level (\(cb.maxY - f.maxY) / \(cb.maxY - b.maxY))")
         c.closeButton.alphaValue = 1; c.lockButton.alphaValue = 1
         if let v = pw.contentView { let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!; v.cacheDisplay(in: v.bounds, to: rep); try? rep.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent("pip.png")) }

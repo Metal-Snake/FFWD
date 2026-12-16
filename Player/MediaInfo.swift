@@ -588,32 +588,36 @@ final class InfoPanel: NSView {
         lm.ensureLayout(for: tc)
         return ceil(lm.usedRect(for: tc).height)
     }
+    /// One row in Picture in Picture: a pill as tall as the window's buttons (24 pt, `PiPChrome`), text centred (owner 2026-12-16).
+    var compact = false { didSet { guard compact != oldValue else { return }; effect.layer?.cornerRadius = compact ? 12 : 10; needsLayout = true } }
+    private var sidePad: CGFloat { compact ? 10 : 14 }
     /// Height for the current text at the panel's width.
-    var fittingHeight: CGFloat { textHeight(fittingWidth - 28) + 24 }
+    var fittingHeight: CGFloat { compact ? 24 : textHeight(fittingWidth - 28) + 24 }
     /// The panel's width: the full width, or with one row pinned just its text (up to the full width).
     var fittingWidth: CGFloat {
         guard isPinnedRow, let s = text.textStorage else { return Self.width }
         let r = s.boundingRect(with: NSSize(width: Self.width - 28, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading])
-        return min(Self.width, ceil(r.width) + 28 + 2)
+        return min(Self.width, ceil(r.width) + 2 * sidePad + 2)
     }
 
     override func layout() {
         super.layout()
         effect.frame = bounds
-        scroll.frame = bounds.insetBy(dx: 0, dy: 4)
+        scroll.frame = compact ? bounds : bounds.insetBy(dx: 0, dy: 4)
         // during a slide the text keeps the width it ends at (no rewrapping on the way) and the panel clips it
-        let w = (slide == nil ? bounds.width : goal.width) - 28
+        let w = (slide == nil ? bounds.width : goal.width) - 2 * sidePad
         let h = textHeight(w)
+        let top: CGFloat = compact ? max(0, ((slide == nil ? bounds.height : goal.height) - h) / 2).rounded() : 8
         // The panel and its backing slide (a pin's animation); the text inside never does: animated inside the scroll
         // view, the document shrank under a clip view left scrolled down, and a pinned line showed cut off at the bottom
         // with a scroller (owner's screenshot, 2026-12-15). Text that fits starts at the top with no scroller.
-        let fits = slide != nil || h + 16 <= scroll.contentSize.height + 1
+        let fits = slide != nil || compact || h + 16 <= scroll.contentSize.height + 1
         NSAnimationContext.runAnimationGroup { c in
             c.duration = 0; c.allowsImplicitAnimation = false
             CATransaction.begin(); CATransaction.setDisableActions(true)
             scroll.hasVerticalScroller = !fits
-            doc.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: max(h + 16, scroll.contentSize.height))
-            text.frame = NSRect(x: 14, y: 8, width: w, height: h)
+            doc.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: max(h + 2 * top, scroll.contentSize.height))
+            text.frame = NSRect(x: sidePad, y: top, width: w, height: h)
             if fits || isPinnedRow { scroll.contentView.scroll(to: .zero); scroll.reflectScrolledClipView(scroll.contentView) }
             CATransaction.commit()
         }
