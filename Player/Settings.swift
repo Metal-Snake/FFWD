@@ -3,15 +3,15 @@ import AppKit
 // MARK: - Shortcut model
 
 enum ShortcutAction: String, CaseIterable, Codable {
-    /// The commands offered in Settings (every case but the retired ones).
-    static var listed: [ShortcutAction] { allCases.filter { $0 != .searchSubtitles } }
+    /// The commands offered in Settings: all, but Search Online Subtitles only in a build with FFWD's OpenSubtitles key.
+    static var listed: [ShortcutAction] { allCases.filter { $0 != .searchSubtitles || OpenSubtitles.enabled } }
     case toggleController, slower, faster, rewind, advance, resetSpeed, preferredSpeed, playPause, mute, toggleSubtitles
     case openFile, openMostRecent, addSubtitleFile, closeWindow, toggleFullScreen, togglePlaylist, toggleInfo
     case nextFrame, previousFrame, stepFaster, stepSlower, setSpeed, previousVideo, nextVideo, volumeUp, volumeDown, showHelp
     case newRecording, trimRecording, splitRecording
     case cycleAudioTrack, audioDelayEarlier, audioDelayLater, resetAudioDelay, subtitleDelayEarlier, subtitleDelayLater, resetSubtitleDelay
     case nextChapter, previousChapter, screenshot, openURL
-    case searchSubtitles                        // retired with online subtitles (owner, 2026-12-10): kept so a saved table still decodes; never listed or run
+    case searchSubtitles                        // removed 2026-12-10, back 2026-12-15 with FFWD's own key (table version 18 adds it again)
     case toggleLoop, toggleABLoop, pictureInPicture, airPlay
     case pinInfo, pinControlBar
     case videoFit
@@ -157,6 +157,8 @@ enum ShortcutAction: String, CaseIterable, Codable {
     var addedInLibrary: Bool { self == .showLibrary }
     /// View › Rotate Clockwise / Counterclockwise (the migration to version 17 adds them).
     var addedInRotate: Bool { self == .rotateRight || self == .rotateLeft }
+    /// File › Search Online Subtitles… again (the migration to version 18 adds it; 0.4.10 to 0.5.5 dropped its rows).
+    var addedInOnlineSubs: Bool { self == .searchSubtitles }
 
     /// The commands of the audio recorder window.
     var isRecorder: Bool { self == .trimRecording || self == .splitRecording }
@@ -247,7 +249,7 @@ final class Shortcuts {
             row(.cycleAudioTrack, "b"), row(.audioDelayEarlier, "j"), row(.audioDelayLater, "k"), row(.resetAudioDelay, "j", shift),
             row(.subtitleDelayEarlier, "g"), row(.subtitleDelayLater, "h"), row(.resetSubtitleDelay, "g", shift),
             row(.nextChapter, f(NSRightArrowFunctionKey), cmd), row(.previousChapter, f(NSLeftArrowFunctionKey), cmd),
-            row(.screenshot, "p"), row(.openURL, "u", cmd),
+            row(.screenshot, "p"), row(.openURL, "u", cmd), row(.searchSubtitles, "d", cmd | shift),
             row(.toggleLoop, "l", shift), row(.toggleABLoop, "a", shift), row(.pictureInPicture, "p", opt), row(.airPlay, "a", opt), row(.pinInfo, "i", shift), row(.pinControlBar, "v", shift),
             row(.videoFit, "f", shift),
             row(.cycleAspect, "e"), row(.resetAspect, ""), row(.customAspect, "")] + AspectRatio.presets.map { row(.setAspect, "", 0, $0.ratio) } + [
@@ -279,14 +281,14 @@ final class Shortcuts {
     /// The keys the table had of its own before 0.2.10 (plus C and ?, new then). Every other default key was built
     /// into the player until the table took them over.
     /// The table version the last migration step brings a saved table to; a fresh table starts there.
-    private static let currentVersion = 17
+    private static let currentVersion = 18
 
     private static let tableOnlyKeys: Set<String> = ["v", "a", "s", "z", "x", "d", "r", "c", "?"]
 
     private init() {
         let ud = UserDefaults.standard
         if let d = ud.data(forKey: "shortcuts"), let saved = try? JSONDecoder().decode([Shortcut].self, from: d) {
-            items = saved.filter { $0.action != .searchSubtitles }
+            items = saved
             /// One migration: runs once on a table saved below version `v`, then saves it and records `v`.
             func step(_ v: Int, _ f: (inout [Shortcut]) -> Void) {
                 guard ud.integer(forKey: "shortcutsVersion") < v else { return }
@@ -356,6 +358,8 @@ final class Shortcuts {
             step(16) { merged in Shortcuts.addNewCommands(to: &merged) { $0.addedInLibrary } }
             // Version 17 (owner 2026-12-13): Rotate Clockwise and Counterclockwise, on ⇧⌘R and ⇧⌘L where those are free
             step(17) { merged in Shortcuts.addNewCommands(to: &merged) { $0.addedInRotate } }
+            // Version 18 (owner 2026-12-15): Search Online Subtitles… back, on ⇧⌘D where that is free, else with no key
+            step(18) { merged in Shortcuts.addNewCommands(to: &merged) { $0.addedInOnlineSubs } }
         } else {
             items = Shortcuts.defaults
             ud.set(Self.currentVersion, forKey: "shortcutsVersion")
@@ -477,7 +481,9 @@ final class Shortcuts {
         guard let k = e.charactersIgnoringModifiers?.lowercased(), !k.isEmpty else { return nil }
         let m = Shortcuts.normalized(k, e.modifierFlags.intersection(Shortcut.relevantFlags).rawValue)
         // A shifted letter arrives as its uppercase form; compare lowercased with shift kept in the flags.
-        return items.first { $0.key == k && $0.modifiers == m }
+        // a command this build leaves out (Search Online Subtitles without FFWD's key) never takes a key
+        let on = OpenSubtitles.enabled
+        return items.first { $0.key == k && $0.modifiers == m && (on || $0.action != .searchSubtitles) }
     }
 
     /// Shift is part of a symbol typed with it (? needs ⇧ on a US keyboard), so it isn't kept as a modifier.
@@ -728,10 +734,11 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     @objc private func filterChanged() { applyFilter(); list.layoutSubtreeIfNeeded(); scroll.contentView.scroll(to: .zero); scroll.reflectScrolledClipView(scroll.contentView) }
     private func applyFilter() {
         let words = search.stringValue.split(separator: " ").map(String.init)
-        let items = Shortcuts.shared.items
+        let items = Shortcuts.shared.items, on = OpenSubtitles.enabled
         for (i, r) in rows.enumerated() where items.indices.contains(i) {
             let s = items[i], text = Shortcuts.title(s.action, s.value) + " " + s.label
-            let hide = !words.allSatisfy { text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+            // a command this build leaves out (Search Online Subtitles without FFWD's key) keeps its row in the table, unshown
+            let hide = (!on && s.action == .searchSubtitles) || !words.allSatisfy { text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
             if r.isHidden != hide { r.isHidden = hide }
         }
     }

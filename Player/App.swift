@@ -1075,7 +1075,10 @@ final class PlayerView: NSView {
     }
     private var nowPlayingWork: DispatchWorkItem?
     /// Media keys and the Now Playing widget: the system extrapolates the time from the rate, so only a change needs telling.
-    func nowPlayingChanged() { if backend != nil, !tornDown { NowPlaying.shared.update(self) } }
+    func nowPlayingChanged() {
+        if backend != nil, !tornDown { NowPlaying.shared.update(self) }
+        if Bundle.main.bundleIdentifier != nil { StayAwake.shared.update() }      // display on while playing (a harness has no bundle ID)
+    }
     private func nowPlayingSoon() {
         nowPlayingWork?.cancel()
         let w = DispatchWorkItem { [weak self] in self?.nowPlayingChanged() }
@@ -1084,6 +1087,7 @@ final class PlayerView: NSView {
     }
     var title: String { resolvedTitle ?? loadedURL.map { $0.isFileURL ? $0.deletingPathExtension().lastPathComponent : $0.shownName } ?? "" }
     var nowDuration: Double { duration }
+    var nowURL: URL? { tornDown ? nil : loadedURL }
     var nowTime: Double { shownSeconds }
     var nowRate: Float { playingOrResuming ? rate : 0 }
     /// A media key or the Now Playing widget.
@@ -1358,11 +1362,16 @@ final class PlayerView: NSView {
         hud.frame = NSRect(x: bounds.midX - hw / 2, y: bounds.maxY - 80, width: hw, height: 32)
         status.frame = NSRect(x: bounds.midX - 160, y: bounds.midY - 16, width: 320, height: 32)
         captionOverlay.frame = bounds
+        let iw = min(infoPanel.fittingWidth, bounds.width - (pipOn() && infoPanel.isPinnedRow ? 80 : 24))   // PiP: clear of both buttons
         let ih = infoPanel.fittingHeight
-        let iw = min(InfoPanel.width, bounds.width - 24)
+        // always as far from the top as from the right (owner 2026-12-15/16: first for a pinned row, then for every state).
+        // PiP has its buttons in the top corners (24 pt, 8 pt in, `PiPChrome`): one pinned row sits in their row, left of the
+        // touch button with the same 8 pt gap (owner 2026-12-16); anything longer goes below them, its edge in line with theirs
+        let pip = pipOn(), row = pip && infoPanel.isPinnedRow
+        let top: CGFloat = !pip ? 12 : row ? 8 : 40, right: CGFloat = !pip ? 12 : row ? 40 : 8
         // a long list (a Blu-ray remux with dozens of tracks) is cut to the window and scrolls inside (user report 2026-12-12)
-        let ihFit = min(ih, max(60, bounds.height - 40 - 76))
-        infoPanel.frame = NSRect(x: bounds.width - iw - 12, y: max(76, bounds.height - 40 - ihFit), width: iw, height: ihFit)
+        let ihFit = min(ih, max(60, bounds.height - top - 76))
+        infoPanel.place(NSRect(x: bounds.width - iw - right, y: max(76, bounds.height - top - ihFit), width: iw, height: ihFit))     // slides there after a pin
     }
 
     // MARK: loading
@@ -1552,7 +1561,7 @@ final class PlayerView: NSView {
                 if resuming { flash(status, String(format: L("Resuming at %@"), ControlBar.fmt(t))) }
                 backend.seek(to: t) { [weak self, weak backend] _ in
                     guard let self, let backend, self.backend === backend, !self.startPaused else { return }
-                    backend.play(rate: self.rate); self.wakeClock()
+                    backend.play(rate: self.rate); self.wakeClock(); self.nowPlayingChanged()     // playing only now: Now Playing and StayAwake
                 }
             } else if !startPaused {
                 backend.play(rate: rate); wakeClock()
@@ -1604,6 +1613,7 @@ final class PlayerView: NSView {
     private func adopt(_ b: Playback) {
         b.onEnd = { [weak self] in self?.controls.setTime(self?.duration ?? 0, playing: false); self?.finished() }
         backend = b
+        if Library.made, let wc = window?.windowController as? PlayerWindowController { Library.shared.videoChanged(in: wc) }   // the Subtitles page follows the video
     }
     private func adopt(_ native: NativePlayback, index: MediaIndex, _ url: URL) {
         adopt(native)
@@ -1798,6 +1808,7 @@ final class PlayerView: NSView {
         savePosition()
         tornDown = true; ffSwipeWork?.cancel()
         NowPlaying.shared.release(self)
+        if Bundle.main.bundleIdentifier != nil { DispatchQueue.main.async { StayAwake.shared.update() } }   // after the window has gone
         infoTask?.cancel()
         engine?.stop()
         (previewSource as? AudioPeaks)?.stop(); videoPeaks?.stop()
@@ -2320,6 +2331,7 @@ final class PlayerView: NSView {
         guard extras else { return }
         menu.addItem(.separator())
         menu.addItem(withTitle: L("Add Subtitle File…"), action: #selector(addSubtitleFile(_:)), keyEquivalent: "")
+        if OpenSubtitles.enabled { menu.addItem(withTitle: L("Search Online Subtitles…"), action: #selector(searchOnlineSubtitles(_:)), keyEquivalent: "") }
         menu.addItem(.separator())
         menu.addItem(withTitle: L("Larger Subtitles"), action: #selector(largerSubtitles(_:)), keyEquivalent: "").isEnabled = SubtitleSize.scale < SubtitleSize.steps.last!
         menu.addItem(withTitle: L("Smaller Subtitles"), action: #selector(smallerSubtitles(_:)), keyEquivalent: "").isEnabled = SubtitleSize.scale > SubtitleSize.steps.first!
@@ -2327,6 +2339,7 @@ final class PlayerView: NSView {
     }
 
     private func announceSubtitleSize() { flash(hud, String(format: L("Subtitle size %d%%"), Int((SubtitleSize.scale * 100).rounded()))) }
+    @objc func searchOnlineSubtitles(_ s: Any?) { searchOnline() }
     @objc func largerSubtitles(_ s: Any?) { if SubtitleSize.step(1) { announceSubtitleSize() } else { flash(hud, L("Subtitles are at their largest")) } }
     @objc func smallerSubtitles(_ s: Any?) { if SubtitleSize.step(-1) { announceSubtitleSize() } else { flash(hud, L("Subtitles are at their smallest")) } }
     @objc func defaultSubtitleSize(_ s: Any?) { SubtitleSize.scale = 1; announceSubtitleSize() }
@@ -2400,6 +2413,12 @@ final class PlayerView: NSView {
 
     /// Subtitle files dropped on the video or chosen in the panel: loaded and shown from the current moment on,
     /// whether it is playing or paused.
+    /// File › Search Online Subtitles…: the Library panel's Subtitles page, for this player. No account needed (see OpenSubtitles).
+    func searchOnline() {
+        guard OpenSubtitles.enabled, loadedURL != nil, backend != nil, let wc = window?.windowController as? PlayerWindowController else { return }
+        Library.shared.showSubtitles(for: wc)
+    }
+
     func addSubtitleFiles(_ urls: [URL]) {
         guard backend != nil else { return }
         var first: Int?
@@ -2674,11 +2693,16 @@ final class PlayerView: NSView {
         guard let b = backend, let url = loadedURL, !tornDown, duration > 0 || screenshotAsset != nil else { return }
         let t = shownSeconds
         let asset = screenshotAsset
+        let dv = index.flatMap { FFStill.isDolbyVision($0.format) ? $0 : nil }    // FFmpeg would tint it green and purple
         flash(hud, L("Saving screenshot…"))
         Task { @MainActor in
             var image: CGImage?
+            if let dv, b is NativePlayback {
+                let vivid = HDRMode.current == .vivid
+                image = await Task.detached { (vivid ? FFStill.frame(index: dv, at: t, vividOnly: true) : nil) ?? FFStill.frame(index: dv, at: t) }.value
+            }
             // Vivid: the picture as FFWD maps it, in SDR (a PNG has no HDR); nil for an SDR video, which goes on as before
-            if HDRMode.current == .vivid, url.isFileURL, b is NativePlayback || b is FFPlayback {
+            if image == nil, HDRMode.current == .vivid, url.isFileURL, b is NativePlayback || b is FFPlayback {
                 image = await Task.detached { FFStill.frame(url: url, at: t, vividOnly: true) }.value
             }
             if image != nil {}
@@ -2725,6 +2749,7 @@ final class PlayerView: NSView {
     // MARK: menu commands (every player command is in the menu bar; keys arrive through it)
 
     @objc func toggleInfo(_ s: Any?) { setInfo(infoPanel.isHidden) }
+    var infoPanelForTest: InfoPanel { infoPanel }
     @objc func toggleMute(_ s: Any?) {
         guard let b = backend else { return }
         if onAirPlayScreen { flash(hud, L("Use the TV's volume on AirPlay")); return }
@@ -2842,7 +2867,7 @@ final class PlayerView: NSView {
             case .subtitleDelayEarlier, .subtitleDelayLater, .resetSubtitleDelay: return captionChoice != nil
             case .nextChapter, .previousChapter: return !chapters.isEmpty
             case .openURL: return true
-            case .searchSubtitles: return false
+            case .searchSubtitles: return OpenSubtitles.enabled && backend != nil && loadedURL != nil
             case .toggleLoop: item.state = loopOne ? .on : .off; return true
             case .toggleABLoop: item.title = abLoopTitle; item.state = abB != nil ? .on : .off; return backend != nil
             case .pictureInPicture:
@@ -2938,7 +2963,7 @@ final class PlayerView: NSView {
         case .previousChapter: goToChapter(next: false)
         case .screenshot: takeScreenshot()
         case .openURL: (NSApp.delegate as? AppDelegate)?.performApp(.openURL)
-        case .searchSubtitles: break                 // retired with online subtitles (owner, 2026-12-10)
+        case .searchSubtitles: searchOnline()
         case .toggleLoop: toggleLoop()
         case .toggleABLoop: toggleABLoop()
         case .pictureInPicture: togglePiP()
@@ -3477,7 +3502,7 @@ final class PlayerView: NSView {
     }
 
     private func setInfo(_ on: Bool) {
-        if !on { infoPinned = false }
+        if !on { infoPinned = false; infoPanel.unpin() }       // hidden and shown again: every line (owner 2026-12-15)
         infoPanel.isHidden = !on
         onInfoToggled?(on)
         if on { showControls() }                       // up with the controls, fading with them while playing
@@ -3583,6 +3608,7 @@ final class ControlBar: NSView {
     var volumeSliderForTest: VolumeSlider { volume }
     private let volume = VolumeSlider(value: 1, minValue: 0, maxValue: Double(Boost.maxVolume), target: nil, action: nil)
     private let gradient = CAGradientLayer()
+    private var fadeReach: CGFloat = 0                   // how far the fade goes above the bar
     private let pill = CALayer()                       // the FFWD style's backing (PlayerStyle), in place of the gradient
     private var styleObserver: NSObjectProtocol?
     private var style = PlayerStyle.current
@@ -3685,7 +3711,16 @@ final class ControlBar: NSView {
         wantsLayer = true
         // Increase Contrast: a near-opaque backing instead of the soft fade
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        gradient.colors = [NSColor(white: 0, alpha: contrast ? 0.92 : 0.7).cgColor, NSColor(white: 0, alpha: contrast ? 0.6 : 0).cgColor]
+        if contrast { gradient.colors = [NSColor(white: 0, alpha: 0.92).cgColor, NSColor(white: 0, alpha: 0.6).cgColor] }
+        else {
+            // a squared fade (nine stops) reaching 24 pt above the bar: a straight two-colour ramp ended at the bar's top in a
+            // visible edge (owner 2026-12-15: "could be just a touch smoother"). It runs out flat; behind the controls about as
+            // dark as before (0.45 at 20 pt, was 0.48). A cosine S-curve over 40 pt was tried first: no edge, but too heavy.
+            let n = 9, stops = (0..<n).map { Double($0) / Double(n - 1) }
+            gradient.colors = stops.map { NSColor(white: 0, alpha: 0.75 * (1 - $0) * (1 - $0)).cgColor }
+            gradient.locations = stops.map { NSNumber(value: $0) }
+        }
+        fadeReach = contrast ? 0 : 24
         gradient.startPoint = CGPoint(x: 0.5, y: 0); gradient.endPoint = CGPoint(x: 0.5, y: 1)
         layer?.addSublayer(gradient)
         pill.cornerRadius = 20; pill.isHidden = true
@@ -3757,7 +3792,7 @@ final class ControlBar: NSView {
     override func layout() {
         super.layout()
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        gradient.frame = bounds
+        gradient.frame = NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height + fadeReach)   // past the top: a layer only, clicks unchanged
         pill.frame = NSRect(x: 10, y: 8, width: max(0, bounds.width - 20), height: 40)      // centred on the controls' row (mid)
         CATransaction.commit()
         // Every element sized to what it draws, 20 pt from the edges and 20 pt apart (HIG: consistent spacing); in the pill,
@@ -4173,13 +4208,16 @@ final class VolumeBadge: NSView {
 /// through to the player underneath.
 final class PiPChrome: NSView {
     var onClose: (() -> Void)?, onLock: (() -> Void)?
-    let closeButton = NSButton(), lockButton = NSButton()
+    /// A disc exactly as big as its constraints: an image button's alignment insets come from its symbol, so the ✕ came out
+    /// 24×27 and the touch button 24×32 (a pill, lower down: owner's screenshot, 2026-12-16).
+    final class Disc: NSButton { override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero } }
+    let closeButton = Disc(), lockButton = Disc()
     private var hideWork: DispatchWorkItem?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         for (b, sel) in [(closeButton, #selector(closePressed)), (lockButton, #selector(lockPressed))] {
-            b.isBordered = false; b.target = self; b.action = sel; b.alphaValue = 0
+            b.isBordered = false; b.target = self; b.action = sel; b.alphaValue = 0; b.imagePosition = .imageOnly; b.imageScaling = .scaleNone
             b.wantsLayer = true; b.layer?.cornerRadius = 12
             b.translatesAutoresizingMaskIntoConstraints = false
             addSubview(b)

@@ -17,6 +17,16 @@ SU_FEED_URL=https://raw.githubusercontent.com/Mstormer/FFWD/main/appcast.xml
 # without it the build is ad-hoc signed for this Mac only. Tools/notarize.sh then notarizes it (see SECURITY.md).
 FFWD_SIGN_IDENTITY=${FFWD_SIGN_IDENTITY:-${FLICK_SIGN_IDENTITY:-}}
 if [[ -n $FFWD_SIGN_IDENTITY ]]; then SIGN=(codesign --force --options runtime --timestamp -s "$FFWD_SIGN_IDENTITY"); else SIGN=(codesign --force -s -); fi
+# FFWD's own OpenSubtitles API key (one per app, made by the owner on opensubtitles.com/consumers). It is never in git (the repo is
+# public): FFWD_OPENSUBTITLES_KEY, else the login keychain item `security add-generic-password -a ffwd -s ffwd-opensubtitles-key -w`.
+# Without one, File › Search Online Subtitles… and its Settings section are left out; a signed (release) build stops instead,
+# unless FFWD_ALLOW_NO_SUBTITLES=1.
+OS_KEY=${FFWD_OPENSUBTITLES_KEY:-$(security find-generic-password -a ffwd -s ffwd-opensubtitles-key -w 2>/dev/null || true)}
+[[ -z $OS_KEY || $OS_KEY =~ ^[A-Za-z0-9_-]{8,128}$ ]] || { echo "error: the OpenSubtitles key holds characters an API key doesn't" >&2; exit 1; }
+if [[ -z $OS_KEY ]]; then
+  echo "warning: no OpenSubtitles key (FFWD_OPENSUBTITLES_KEY or keychain item ffwd-opensubtitles-key): online subtitles are left out of this build" >&2
+  if [[ -n $FFWD_SIGN_IDENTITY && -z $FFWD_ALLOW_NO_SUBTITLES ]]; then echo "          A release build stops here (FFWD_ALLOW_NO_SUBTITLES=1 builds anyway)." >&2; exit 1; fi
+fi
 [[ -f $DAV1D/lib/libdav1d.dylib ]] || Tools/build-dav1d.sh
 [[ -f $FF/lib/libavcodec.dylib ]] || Tools/build-ffmpeg.sh
 [[ -f $LAME/lib/libmp3lame.0.dylib ]] || Tools/build-lame.sh
@@ -111,8 +121,8 @@ cat > $APP/Contents/Info.plist <<PLIST
 <key>CFBundleIdentifier</key><string>com.amplifyinteractions.ffwd</string>
 <key>CFBundleExecutable</key><string>FFWD</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.5.5</string>
-<key>CFBundleVersion</key><string>36</string>
+<key>CFBundleShortVersionString</key><string>0.5.6</string>
+<key>CFBundleVersion</key><string>37</string>
 <key>NSHumanReadableCopyright</key><string>© AmplifyInteractions.com</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>LSMinimumSystemVersion</key><string>14.2</string>
@@ -120,6 +130,7 @@ cat > $APP/Contents/Info.plist <<PLIST
 <key>SUFeedURL</key><string>$SU_FEED_URL</string>
 <key>SUPublicEDKey</key><string>$SU_PUBLIC_ED_KEY</string>
 <key>SUEnableAutomaticChecks</key><true/>
+<key>FFWDOpenSubtitlesKey</key><string>$OS_KEY</string>
 <key>SUVerifyUpdateBeforeExtraction</key><true/>
 <key>CFBundleLocalizations</key><array>$LANGS</array>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsForMedia</key><true/></dict>

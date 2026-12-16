@@ -111,7 +111,7 @@ if let marker = ud.object(forKey: "old-table-marker") as? Int, marker == 3 {
 
 if let marker = ud.object(forKey: "old-table-marker") as? Int, marker == 4 {
     // a 0.3.x table (version 3) gains the 0.4.0 rows once, where their keys are free (here the owner had G on Next Frame)
-    check(ud.integer(forKey: "shortcutsVersion") == 9, "the saved table moved to version 9")
+    check(ud.integer(forKey: "shortcutsVersion") == 18, "the saved table moved to version 18")
     check(first.contains { $0.action == .toggleHDRMode && $0.key == "h" && $0.modifiers == NSEvent.ModifierFlags.shift.rawValue }, "Vivid HDR (⇧H) was added in version 9")
     check(first.contains { $0.action == .cycleAspect && $0.key == "e" } && first.filter { $0.action == .setAspect }.count == AspectRatio.presets.count && first.contains { $0.action == .customAspect } && first.contains { $0.action == .resetAspect }, "the aspect ratio rows (E cycles them) were added in version 8")
     check(first.contains { $0.action == .videoFit && $0.key == "f" && $0.modifiers == NSEvent.ModifierFlags.shift.rawValue }, "Fit, Fill or Stretch (⇧F) was added")
@@ -128,7 +128,7 @@ if let marker = ud.object(forKey: "old-table-marker") as? Int, marker == 4 {
 }
 
 if let marker = ud.object(forKey: "old-table-marker") as? Int, marker == 5 {
-    check(ud.integer(forKey: "shortcutsVersion") == 9, "the version-4 table moved to version 9")
+    check(ud.integer(forKey: "shortcutsVersion") == 18, "the version-4 table moved to version 18")
     check(first.contains { $0.action == .toggleHDRMode }, "Vivid HDR was added")
     check(first.contains { $0.action == .videoFit }, "Fit, Fill or Stretch was added")
     check(first.contains { $0.action == .newRecording && $0.key == "n" && $0.modifiers == NSEvent.ModifierFlags([.control, .option, .command]).rawValue }, "New Audio Recording keeps ⌃⌥⌘N: the owner's own row holds ⇧⌘N")
@@ -154,6 +154,24 @@ func menuItems(_ title: String) -> [NSMenuItem] {
 for t in ["File", "View", "Playback", "Help"] {
     print("--", t)
     for i in menuItems(t) where !i.isSeparatorItem { print("   ", i.title, i.keyEquivalent.isEmpty ? "" : "[\(i.keyEquivalentModifierMask.glyphs)\(i.keyEquivalent)]") }
+}
+// Search Online Subtitles… (table version 18): a row in the table, but no menu item and no Settings row in a build without FFWD's key
+check(Shortcuts.shared.items.contains { $0.action == .searchSubtitles }, "the table has a Search Online Subtitles row (version 18)")
+check(!OpenSubtitles.enabled && !menuItems("File").contains { $0.title == "Search Online Subtitles…" } && !ShortcutAction.listed.contains(.searchSubtitles),
+      "with no OpenSubtitles key there is no Search Online Subtitles… item or Settings row")
+do {   // version 18 where ⇧⌘D is already the user's: the row comes with no key
+    let sc = NSEvent.ModifierFlags([.shift, .command]).rawValue
+    var t = [Shortcut(action: .screenshot, key: "d", modifiers: sc, value: ShortcutAction.screenshot.defaultValue)]
+    Shortcuts.addNewCommands(to: &t) { $0.addedInOnlineSubs }
+    check(t.count == 2 && t[1].action == .searchSubtitles && t[1].key.isEmpty && t[0].key == "d", "version 18 adds Search Online Subtitles with no key where ⇧⌘D is taken")
+    OpenSubtitles.keyOverride = "shortcuttest"
+    NSApp.mainMenu = MainMenu.build(app)
+    let it = menuItems("File").first { $0.title == "Search Online Subtitles…" }
+    let row = Shortcuts.shared.items.first { $0.action == .searchSubtitles }
+    check(it != nil && it?.keyEquivalent == row?.key && (row?.key != "d" || it?.keyEquivalentModifierMask == [.shift, .command]),
+          "with a key, File › Search Online Subtitles… is in the menu on its row's key (\(row?.key ?? "nil"))")
+    OpenSubtitles.keyOverride = nil
+    NSApp.mainMenu = MainMenu.build(app)
 }
 if (ud.object(forKey: "old-table-marker") as? Int) != 3 {       // (that run moved it to K on purpose)
     check(menuItems("Playback").contains { $0.title == "Skip Forward 5 Seconds" && $0.keyEquivalent == MainMenu.key(NSRightArrowFunctionKey) }, "Skip Forward 5 Seconds is on → in the menu")

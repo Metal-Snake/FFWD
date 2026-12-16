@@ -65,7 +65,7 @@ To build it yourself:
 - **Formats:** MP4, MOV, M4V and 3GP natively; MKV/WebM through a built-in parser; AVI, VOB, TS, FLV, WMV, RealMedia, MXF and more through FFmpeg. AV1 (MP4, MKV, WebM, IVF) plays on every Apple silicon Mac: the hardware decoder on M3 and later, the bundled dav1d decoder on M1 and M2. Sound-only files show a waveform.
 - **Seeking:** exact frames, frame stepping, and a preview picture on the seek bar. The info panel (I) shows the frame number, "Frame 53 of 247", and follows each step; files played through FFmpeg show an estimate marked ≈.
 - **Speed:** change it while playing with no pause or mute and pitch kept. The right-hand time can show the time left at the current speed.
-- **Captions:** embedded tracks, Matroska text tracks, and `.srt`/`.vtt`/`.ass` files beside the video or in `Subs`. Drop one on the video, or use File › Add Subtitle File… (⇧⌘O). = and − make subtitles larger or smaller (50–300 %, kept), 0 resets. The subtitles button also lists the audio tracks.
+- **Captions:** embedded tracks, Matroska text tracks, and `.srt`/`.vtt`/`.ass` files beside the video or in `Subs`. Drop one on the video, or use File › Add Subtitle File… (⇧⌘O). File › Search Online Subtitles… (⇧⌘D), also in the subtitles button's menu, turns the Library panel to its Subtitles page and looks on [OpenSubtitles.com](https://www.opensubtitles.com), with the words from the file name: ↓ and Return (or a double-click) save the one you pick beside the video and turn it on, ★ marks those made for this exact file, and the page follows the next video. No account needed: 5 downloads a day. Nothing is sent until you open the page; then the words, the language and the video's OpenSubtitles fingerprint (its size and a sum over its first and last 64 KB), never the video. = and − make subtitles larger or smaller (50–300 %, kept), 0 resets. The subtitles button also lists the audio tracks.
 - **Audio tracks:** Playback › Audio Track lists every track of a file; B goes to the next. Some switch at once, others reopen on the same second.
 - **Chapters:** MP4/MOV, Matroska and anything FFmpeg reads. Playback › Chapters lists them, ⌘→ / ⌘← move between them, and the seek bar marks each.
 - **Delays:** J / K move the sound earlier or later, G / H the subtitles, 0.1 s a press; ⇧J and ⇧G reset. Remembered per file.
@@ -75,7 +75,8 @@ To build it yourself:
 - **Loop and A-B loop:** Playback › Loop (⇧L) repeats the video. Playback › A-B Loop (⇧A) takes three presses: set A, set B, clear.
 - **Picture in Picture:** View › Picture in Picture (⌥P) shrinks the player above every app and Space. Hover for ✕ to return, or the touch button to lock gestures.
 - **AirPlay:** View › AirPlay… (⌥A) for files macOS plays itself, and a playlist stays on the screen. Matroska, AVI and other FFmpeg formats can't be sent; Screen Mirroring still works.
-- **Media keys:** play/pause, skip and the Now Playing widget control the video once one is playing.
+- **Media keys:** play/pause, skip and the Now Playing widget control the video once one is playing. Now Playing shows the file's own cover (MP4/M4V cover art, a Matroska cover attachment, album art), else a frame a tenth of the way in; nothing is looked up online.
+- **Screen stays on:** while a video plays in a window you can see, the display doesn't sleep; playing in a minimised or hidden window keeps only the Mac awake, so the sound goes on. Paused, the usual sleep settings apply.
 - **Languages:** menus, Settings titles and messages in German, French, Spanish, Italian, Brazilian Portuguese, Japanese, Korean and Simplified Chinese (machine translations, not yet reviewed). Help and the recorder are English.
 - **Window size:** a new video opens at the width you last sized the player to, in its own shape (never taller than the screen).
 - **Playlists:** open or drop several files or a folder. They play in one window with a list on the left.
@@ -93,10 +94,10 @@ To build it yourself:
 - **Subtitle position:** Settings › Subtitles has a Lower…Higher slider for how far subtitles sit from the bottom edge; the preview there shows the place. In a large window they sit nearer the edge than before. Dragging on the subtitles button does the same from the player: sideways for lower or higher, up or down for size. Dragging sideways on the speed figure steps the speed.
 - **Subtitles on by themselves:** a video with subtitles (its own text tracks, or a `.srt`/`.vtt`/`.ass` beside it or in `Subs`) opens with them on, in your language when one matches; files beside the video come first unless Settings › General says otherwise.
 - **Resume and autoplay:** every video reopens where you left it and starts playing. Settings › General turns either off: Play videos when they open, Resume where you left off. Playback › Clear Playback Cache forgets every place.
-- **File info (I):** container, codecs, resolution, frame rate, HDR, channels, bitrate, language and which decoder is playing.
+- **File info (I):** container, codecs, resolution, frame rate, HDR and Dolby Vision profile, channels, bitrate, language and which decoder is playing. Click a line to show only that line, compact (the file name alone, other lines with their label); click a heading to show only that section; click again, or hide the info, to show everything. A pinned frame number keeps counting as you step.
 - **Colour:** SDR video matches IINA and mpv instead of macOS's lighter default.
 - **Picture presets:** Settings › Appearance › Picture has sliders for brightness, contrast, saturation, gamma and hue that change the playing video as you move them. Moving a slider in Default or Vivid makes a preset; one made from Vivid starts with the sliders where Vivid puts standard video (Gamma −8, Saturation +3). View › Picture lists Default, Vivid and your presets, and View › Next Picture Mode (⇧H) steps through them. Web videos, AirPlay, rotated files, files with built-in captions and screenshots stay unadjusted.
-- **Picture (Vivid):** Settings › Appearance › Picture, View › Picture, or View › Next Picture Mode (⇧H). Default lets macOS show HDR10, HLG and HDR10+ with the screen's extra brightness. Vivid tone-maps them in FFWD the way IINA and mpv do (BT.2390 curve): on a normal screen mid-tones come out brighter and colours fuller; on an HDR screen highlights are fitted to the screen's peak. Vivid also shows standard video with the 2.4 curve (BT.1886): deeper shadows and richer colour. Files AVPlayer plays (rotated, embedded captions, web addresses, AirPlay) keep the Default look. Screenshots in Vivid save the Vivid look.
+- **Picture (Vivid):** Settings › Appearance › Picture, View › Picture, or View › Next Picture Mode (⇧H). Default lets macOS show HDR10, HLG and HDR10+ with the screen's extra brightness. Dolby Vision in MP4 and MKV: profile 5 goes through macOS's Dolby Vision decoder, for playback, hover pictures and screenshots; profiles 7 and 8 show their HDR10 (or HLG) picture. Vivid tone-maps them in FFWD the way IINA and mpv do (BT.2390 curve): on a normal screen mid-tones come out brighter and colours fuller; on an HDR screen highlights are fitted to the screen's peak. Vivid also shows standard video with the 2.4 curve (BT.1886): deeper shadows and richer colour. Files AVPlayer plays (rotated, embedded captions, web addresses, AirPlay) keep the Default look. Screenshots in Vivid save the Vivid look.
 - **Damaged files:** a cut-short file plays up to where its data stops, broken stretches are skipped, and unreadable files say so at once.
 - **Gestures and menus:** pinch to resize the window; once it fills the screen, pinch again to zoom into the picture (drag to look around, two-finger double tap for the whole picture). Right-click while playing pauses and opens the Playback and View commands; right-click while paused plays again. Every command is in the menu bar, and Help › FFWD Help lists the shortcuts.
 
@@ -146,7 +147,7 @@ Zoomed in, drag or swipe with two fingers to move around the picture. **Playback
 | ⌘E, ⇧⌘E | Edit an audio file; export it as M4A, MP3, Ogg or WAV |
 | ⇧L, ⇧A | Loop; A-B loop (set A, set B, clear; A and B show as red lines on the seek bar) |
 | ⌥P, ⌥A | Picture in Picture; AirPlay |
-| ⌘U | Open a web address |
+| ⌘U, ⇧⌘D | Open a web address; search online subtitles |
 | ⌘L | The Library |
 | ? | This list, in FFWD Help (every key above, one ruled row each) |
 
@@ -172,6 +173,11 @@ Bench/make-formats.sh                    # test clips, including truncated and c
 Bench/opentest/opentest file…            # opens each file off screen and checks clock and picture move, before and after a seek
 Bench/colortest/colortest Media/color/*  # compares colour with mpv
 Bench/build-harness.sh featuretest      # audio tracks, chapters, delays, screenshots and web addresses (see its header)
+Bench/build-harness.sh subsearchtest    # the OpenSubtitles client against a stand-in server (no network, no real key)
+Bench/build-harness.sh subspagetest     # the Library's Subtitles page beside a parked player, same stand-in server (CFFIXED_USER_HOME=<scratch>)
+Bench/build-harness.sh infoclicktest    # the info panel: a click shows one line or section, again shows all
+Bench/build-harness.sh dovitest         # Dolby Vision in MKV: the record read, profile 5 as dvh1, others as HEVC (clips: see its header)
+Bench/build-harness.sh awaketest        # the display and sleep holds while playing (with a clip: a parked, muted player; CFFIXED_USER_HOME=<scratch>)
 ```
 
 ## License

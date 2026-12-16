@@ -89,7 +89,8 @@ struct MediaInfo {
         case "avc1", "avc3": return avc(atom(f, "avcC"))
         case "hvc1", "hev1", "dvh1", "dvhe":
             var s = hevc(atom(f, "hvcC"))
-            if atom(f, "dvcC") != nil || atom(f, "dvvC") != nil || ["dvh1", "dvhe"].contains(fourCC(sub)) { s += ", Dolby Vision" }
+            if let d = atom(f, "dvcC") ?? atom(f, "dvvC"), d.count > 2 { s += String(format: L(", Dolby Vision profile %d"), Int(d[d.startIndex + 2] >> 1)) }
+            else if ["dvh1", "dvhe"].contains(fourCC(sub)) { s += ", Dolby Vision" }
             return s
         case "av01":
             guard let c = atom(f, "av1C"), c.count > 1 else { return "AV1" }
@@ -223,7 +224,9 @@ struct MediaInfo {
                 // the format description playback builds carries profile, level, bit depth and colour
                 let first = m.totals[t.number]?.first.map { UnsafeRawBufferPointer(start: m.base + Int($0.offset), count: Int($0.size)) }
                 if let f = MKVCodecs.videoFormat(t, firstFrame: first) {
-                    rows.append((L("Codec"), videoCodec(f)))
+                    // profiles other than 5 play as plain HEVC, so their record isn't in the description: named from the track
+                    let c = videoCodec(f)
+                    rows.append((L("Codec"), c.contains("Dolby Vision") ? c : c + (t.doviProfile.map { String(format: L(", Dolby Vision profile %d"), $0) } ?? "")))
                 } else {
                     rows.append((L("Codec"), t.codecID == "V_MS/VFW/FOURCC" ? vfw(t.codecPrivate) : mkvCodec(t.codecID)))
                 }
@@ -402,11 +405,29 @@ extension Array {
 }
 
 /// The info overlay (top right): sections of label/value rows on a dark rounded panel.
+/// A click on a row shows only that row (under its heading), a click on a heading only that section; the same click again,
+/// or hiding the info, shows everything (owner 2026-12-15). A pinned row drops its heading and the label column's gap (its
+/// value follows 10 pt after its label), the file name shows its value alone; the panel then narrows to its text and
+/// `PlayerView.layout` slides it into the corner, as far from the top as from the right (owner, same day: compact). The text is not selectable: a selectable label swapped in the
+/// field editor on a click, which dropped the fonts, colours and tab column until the click went elsewhere (owner's report).
 final class InfoPanel: NSView {
-    private let text = NSTextField(wrappingLabelWithString: "")
+    /// A text view (not a label, which needs the field editor to take clicks) that only reports which character was clicked.
+    private final class Lines: NSTextView {
+        var onClick: ((Int) -> Void)?
+        override func mouseDown(with e: NSEvent) {
+            guard e.clickCount == 1 else { return }       // a double-click is one pin, not a pin and its undoing
+            let i = characterIndexForInsertion(at: convert(e.locationInWindow, from: nil))
+            onClick?(min(max(0, i), max(0, (textStorage?.length ?? 1) - 1)))
+        }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+        override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+        override var acceptsFirstResponder: Bool { false }
+    }
+    private let text = Lines(frame: .zero)
     private let effect = NSVisualEffectView()
     private let scroll = NSScrollView()
     private let doc = FlippedView()
+    private var content: NSScrollView { scroll }
     private final class FlippedView: NSView { override var isFlipped: Bool { true } }
 
     override init(frame: NSRect) {
@@ -419,8 +440,10 @@ final class InfoPanel: NSView {
         effect.layer?.masksToBounds = true
         appearance = NSAppearance(named: .darkAqua)
         addSubview(effect)
-        text.isSelectable = true
-        text.drawsBackground = false
+        text.isEditable = false; text.isSelectable = false; text.drawsBackground = false
+        text.textContainerInset = .zero; text.textContainer?.lineFragmentPadding = 0
+        text.textContainer?.widthTracksTextView = false; text.isVerticallyResizable = false; text.isHorizontallyResizable = false
+        text.onClick = { [weak self] in self?.clicked($0) }
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay; scroll.verticalScrollElasticity = .allowed
         doc.addSubview(text); scroll.documentView = doc
@@ -429,60 +452,172 @@ final class InfoPanel: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(L("File info"))
+        setAccessibilityHelp(L("Click a line to show only that line; click it again to show everything."))
     }
     required init?(coder: NSCoder) { fatalError() }
 
     static let width: CGFloat = 340
+    /// For a harness: the view that takes clicks, and what is pinned.
+    var textForTest: NSView { text }
+    var pinnedForTest: (section: String, key: String?)? { pin }
+    /// One row pinned: the panel narrows to its text and sits in the corner.
+    var isPinnedRow: Bool { pin?.key != nil }
+    func clickForTest(line: String) {
+        guard let r = (text.string as NSString).range(of: line) as NSRange?, r.location != NSNotFound else { return }
+        clicked(r.location)
+    }
 
     private var info: MediaInfo?
     /// The frame on screen, as a row above the file's own (owner, 2026-12-14: for stepping with , and .); nil: no row.
     private var frameLine: String?
+    /// What a click left showing: a section (key nil) or one row of it. Matched by names, so a pinned Frame row keeps updating.
+    private var pin: (section: String, key: String?)?
+    /// Character ranges of the text as drawn, each with the section and row (nil: the heading) it shows.
+    private var spans: [(range: NSRange, section: String, key: String?)] = []
+
     func setFrame(_ line: String?) {
         guard line != frameLine else { return }
         frameLine = line
         if let info { show(info) }
     }
+    /// Everything shows again (the info was hidden).
+    func unpin() { guard pin != nil else { return }; pin = nil; if let info { show(info) } }
+
+    private func clicked(_ i: Int) {
+        // a click on the blank line between sections counts for the line nearest it
+        guard let s = spans.first(where: { NSLocationInRange(i, $0.range) }) ?? spans.min(by: {
+            min(abs(i - $0.range.location), abs(i - NSMaxRange($0.range))) < min(abs(i - $1.range.location), abs(i - NSMaxRange($1.range))) }) else { return }
+        pin = pin.map { $0.section == s.section && $0.key == s.key } == true ? nil : (s.section, s.key)
+        let from = frame
+        if let info { show(info) }
+        guard let sv = superview, Motion.d(0.24) > 0 else { superview?.needsLayout = true; return }
+        // Size and place follow what shows, slid there by hand, a step per screen refresh: AppKit's animation of the frame
+        // let the frosted backing, the scroll view and the text each move on their own and the panel jumped (owner, 2026-12-15).
+        slide = (from, CACurrentMediaTime(), Motion.d(0.24))
+        content.alphaValue = 0
+        if link == nil { link = displayLink(target: self, selector: #selector(step)); link?.add(to: .main, forMode: .common) }
+        // a window that isn't drawing (minimised, covered, off screen) gets no refreshes: the slide still ends on time
+        let s0 = slide!.start
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.d(0.24) + 0.05) { [weak self] in
+            guard let self, self.slide?.start == s0 else { return }
+            self.place(self.goal)
+        }
+        sv.needsLayout = true; sv.layoutSubtreeIfNeeded()
+    }
+
+    /// A click anywhere on the panel is a click on the line nearest it (before, the margins passed the click to the video,
+    /// where a single click plays or pauses: owner, 2026-12-15).
+    override func mouseDown(with e: NSEvent) {
+        guard e.clickCount == 1, text.textStorage?.length ?? 0 > 0 else { return }
+        var p = text.convert(e.locationInWindow, from: nil)
+        p.x = min(max(p.x, 0), text.bounds.width - 1); p.y = min(max(p.y, 0), text.bounds.height - 1)
+        clicked(min(max(0, text.characterIndexForInsertion(at: p)), (text.textStorage?.length ?? 1) - 1))
+    }
+    override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+
+    /// The slide after a pin: where it set out from, when, and how long.
+    private var slide: (from: NSRect, start: CFTimeInterval, length: Double)?
+    private var link: CADisplayLink?
+    /// Where `PlayerView.layout` wants the panel; during a slide the frame is on its way there.
+    private var goal = NSRect.zero
+    func place(_ r: NSRect) {
+        goal = r
+        guard let s = slide else { frame = r; return }
+        let p = min(1, (CACurrentMediaTime() - s.start) / s.length)
+        let e = p < 0.5 ? 4 * p * p * p : 1 - pow(-2 * p + 2, 3) / 2          // ease in and out
+        // each edge on its own way, rounded on its own: rounding the origin and the size apart wobbled the top edge a point
+        func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { (a + (b - a) * CGFloat(e)).rounded() }
+        let x0 = mix(s.from.minX, r.minX), x1 = mix(s.from.maxX, r.maxX), y0 = mix(s.from.minY, r.minY), y1 = mix(s.from.maxY, r.maxY)
+        frame = NSRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+        content.alphaValue = CGFloat(min(1, max(0, (p - 0.25) / 0.6)))          // the new lines fade in as it settles
+        if p >= 1 { slide = nil; link?.invalidate(); link = nil; frame = r; content.alphaValue = 1 }
+    }
+    @objc private func step() { place(goal) }
+    /// For a harness: whether a slide is under way.
+    var slidingForTest: Bool { slide != nil }
 
     func show(_ info: MediaInfo) {
         self.info = info
         var info = info
         if let f = frameLine { info.sections.insert(MediaInfo.Section(title: L("Position"), rows: [(L("Frame"), f)]), at: 0) }
+        if let p = pin {                                  // a pin that this file doesn't have shows everything
+            if let i = info.sections.firstIndex(where: { $0.title == p.section }) {
+                var sec = info.sections[i]
+                if let k = p.key { sec.rows = sec.rows.filter { $0.0 == k } }
+                if sec.rows.isEmpty && p.key != nil { pin = nil } else { info.sections = [sec] }
+            } else { pin = nil }
+        }
         let s = NSMutableAttributedString()
+        spans = []
         let head: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.labelColor]
         let key: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
         let val: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular), .foregroundColor: NSColor.labelColor]
+        let one = pin?.key != nil                        // one row: no heading; the file name without its label
         for (i, sec) in info.sections.enumerated() {
-            s.append(NSAttributedString(string: (i > 0 ? "\n" : "") + sec.title + "\n", attributes: head))
+            if i > 0 { s.append(NSAttributedString(string: "\n", attributes: head)) }
+            let h = s.length
+            if !one {
+                s.append(NSAttributedString(string: sec.title + "\n", attributes: head))
+                spans.append((NSRange(location: h, length: s.length - h), sec.title, nil))
+            }
             for (k, v) in sec.rows {
-                s.append(NSAttributedString(string: k + "\t", attributes: key))
+                let r = s.length
+                if !(one && k == L("Name")) { s.append(NSAttributedString(string: k + "\t", attributes: key)) }
                 s.append(NSAttributedString(string: v + "\n", attributes: val))
+                spans.append((NSRange(location: r, length: s.length - r), sec.title, k))
             }
         }
         if s.length > 0 { s.deleteCharacters(in: NSRange(location: s.length - 1, length: 1)) }
+        // the label column: 88 pt for the list; one row: just past its label, so nothing is left empty (a value alone: 0)
+        let col: CGFloat = !one ? 88 : s.string.contains("\t") ? ceil(NSAttributedString(string: (s.string.components(separatedBy: "\t").first ?? ""), attributes: key).size().width) + 10 : 0
         let para = NSMutableParagraphStyle()
-        para.tabStops = [NSTextTab(textAlignment: .left, location: 88)]
-        para.headIndent = 88
+        para.tabStops = [NSTextTab(textAlignment: .left, location: col)]
+        para.headIndent = col                             // a long value wraps under itself
         para.paragraphSpacing = 2
         s.addAttribute(.paragraphStyle, value: para, range: NSRange(location: 0, length: s.length))
-        text.attributedStringValue = s
+        text.textStorage?.setAttributedString(s)
         setAccessibilityValue(s.string)
         needsLayout = true
     }
 
+    /// The text's height at width `w`.
+    private func textHeight(_ w: CGFloat) -> CGFloat {
+        guard let lm = text.layoutManager, let tc = text.textContainer else { return 0 }
+        tc.containerSize = NSSize(width: w, height: .greatestFiniteMagnitude)
+        lm.ensureLayout(for: tc)
+        return ceil(lm.usedRect(for: tc).height)
+    }
     /// Height for the current text at the panel's width.
-    var fittingHeight: CGFloat {
-        text.preferredMaxLayoutWidth = Self.width - 28
-        return ceil(text.intrinsicContentSize.height) + 24
+    var fittingHeight: CGFloat { textHeight(fittingWidth - 28) + 24 }
+    /// The panel's width: the full width, or with one row pinned just its text (up to the full width).
+    var fittingWidth: CGFloat {
+        guard isPinnedRow, let s = text.textStorage else { return Self.width }
+        let r = s.boundingRect(with: NSSize(width: Self.width - 28, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading])
+        return min(Self.width, ceil(r.width) + 28 + 2)
     }
 
     override func layout() {
         super.layout()
         effect.frame = bounds
         scroll.frame = bounds.insetBy(dx: 0, dy: 4)
-        let w = bounds.width - 28
-        text.preferredMaxLayoutWidth = w
-        let h = ceil(text.intrinsicContentSize.height)
-        doc.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: max(h + 16, scroll.contentSize.height))
-        text.frame = NSRect(x: 14, y: 8, width: w, height: h)
+        // during a slide the text keeps the width it ends at (no rewrapping on the way) and the panel clips it
+        let w = (slide == nil ? bounds.width : goal.width) - 28
+        let h = textHeight(w)
+        // The panel and its backing slide (a pin's animation); the text inside never does: animated inside the scroll
+        // view, the document shrank under a clip view left scrolled down, and a pinned line showed cut off at the bottom
+        // with a scroller (owner's screenshot, 2026-12-15). Text that fits starts at the top with no scroller.
+        let fits = slide != nil || h + 16 <= scroll.contentSize.height + 1
+        NSAnimationContext.runAnimationGroup { c in
+            c.duration = 0; c.allowsImplicitAnimation = false
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            scroll.hasVerticalScroller = !fits
+            doc.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: max(h + 16, scroll.contentSize.height))
+            text.frame = NSRect(x: 14, y: 8, width: w, height: h)
+            if fits || isPinnedRow { scroll.contentView.scroll(to: .zero); scroll.reflectScrolledClipView(scroll.contentView) }
+            CATransaction.commit()
+        }
     }
+    /// For a harness: how far the list is scrolled, and whether a scroller is offered.
+    var scrollForTest: (offset: CGFloat, scroller: Bool) { (scroll.contentView.bounds.origin.y, scroll.hasVerticalScroller) }
 }

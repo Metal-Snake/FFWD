@@ -1,5 +1,6 @@
 import AppKit
 import MediaPlayer
+import AVFoundation
 
 /// Media keys and the system's Now Playing widget. Nothing is touched until a video has started playing, and only in
 /// the real app (a test harness must never take the Now Playing slot from the owner's music).
@@ -9,6 +10,43 @@ final class NowPlaying {
 
     private weak var current: PlayerView?
     private var wired = false
+    /// The Now Playing picture (owner 2026-12-15: it was blank): the file's own cover (MP4/M4V cover, Matroska cover attachment,
+    /// album art), else one frame a tenth of the way in. Made once per file, off the main thread, at most 600 px; never fetched online.
+    private var artFor: URL?
+    private var art: MPMediaItemArtwork?
+
+    private func loadArt(for url: URL, duration: Double) {
+        guard url != artFor else { return }
+        artFor = url; art = nil
+        guard url.isFileURL else { return }                     // web videos: no picture (nothing is fetched for it)
+        Task { @MainActor [weak self] in
+            let img = await Task.detached(priority: .utility) { await NowPlaying.artwork(url, duration: duration) }.value
+            guard let self, let img, self.artFor == url else { return }
+            let ns = NSImage(cgImage: img, size: NSSize(width: img.width, height: img.height))
+            self.art = MPMediaItemArtwork(boundsSize: ns.size) { _ in ns }
+            if let v = self.current { self.update(v) }
+        }
+    }
+    /// The picture Now Playing shows for a file: its cover, else a frame a tenth of the way in (nil: neither). Off the main thread.
+    static func artwork(_ url: URL, duration: Double) async -> CGImage? {
+        if let i = await AlbumArt.image(url) { return i }
+        return await frame(url, at: duration > 0 ? duration * 0.1 : 0)
+    }
+    /// One picture of the video, small: AVFoundation where it reads the file (nearest keyframe is fine), else FFmpeg.
+    private static func frame(_ url: URL, at t: Double) async -> CGImage? {
+        let g = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        g.appliesPreferredTrackTransform = true
+        g.maximumSize = CGSize(width: 600, height: 600)
+        g.requestedTimeToleranceBefore = CMTime(seconds: 2, preferredTimescale: 600); g.requestedTimeToleranceAfter = CMTime(seconds: 2, preferredTimescale: 600)
+        if let i = try? await g.image(at: CMTime(seconds: t, preferredTimescale: 600)).image { return i }
+        guard let full = FFStill.frame(url: url, at: t) else { return nil }
+        let k = min(1, 600 / Double(max(full.width, full.height)))
+        guard k < 1, let c = CGContext(data: nil, width: Int(Double(full.width) * k), height: Int(Double(full.height) * k), bitsPerComponent: 8, bytesPerRow: 0,
+                                     space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return full }
+        c.interpolationQuality = .high
+        c.draw(full, in: CGRect(x: 0, y: 0, width: c.width, height: c.height))
+        return c.makeImage() ?? full
+    }
 
     private func wire() {
         guard !wired else { return }
@@ -47,6 +85,8 @@ final class NowPlaying {
                                    MPNowPlayingInfoPropertyPlaybackRate: Double(v.nowRate),
                                    MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0]
         if v.nowDuration > 0 { info[MPMediaItemPropertyPlaybackDuration] = v.nowDuration } else { info[MPNowPlayingInfoPropertyIsLiveStream] = true }
+        if let u = v.nowURL { loadArt(for: u, duration: v.nowDuration) }
+        if let art { info[MPMediaItemPropertyArtwork] = art }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = v.nowRate > 0 ? .playing : .paused
     }
@@ -54,7 +94,7 @@ final class NowPlaying {
     /// The view is going away: if it was the one shown, the slot is released.
     func release(_ v: PlayerView) {
         guard current === v else { return }
-        current = nil
+        current = nil; artFor = nil; art = nil
         guard wired else { return }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         MPNowPlayingInfoCenter.default().playbackState = .stopped

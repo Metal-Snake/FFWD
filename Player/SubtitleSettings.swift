@@ -63,13 +63,15 @@ final class SubtitlesPane: NSViewController {
         CATransaction.commit()
     }
     private let previewBox = NSView()
+    // Online subtitles (only in a build with FFWD's OpenSubtitles key)
+    private let osLang = NSPopUpButton()
 
     override func loadView() {
         view = NSView()
         func heading(_ t: String) -> NSTextField { let f = NSTextField(labelWithString: t); f.font = .systemFont(ofSize: 15, weight: .semibold); return f }
         func row(_ label: String, _ views: [NSView]) -> NSView {
             let l = NSTextField(labelWithString: label)                 // one label column, flush with the headings
-            l.widthAnchor.constraint(equalToConstant: 64).isActive = true
+            l.widthAnchor.constraint(equalToConstant: 80).isActive = true   // the page's label column
             let s = NSStackView(views: [l] + views); s.spacing = 8; return s
         }
         onCheck.setButtonType(.switch); onCheck.title = L("Turn on subtitles when a video has them")
@@ -122,16 +124,20 @@ final class SubtitlesPane: NSViewController {
         let outlineLabel = NSTextField(labelWithString: L("Outline:"))
         let lookLine = NSStackView(views: [row(L("Text:"), [textWell, systemText]), bar, outlineLabel, width, outlineWell])
         lookLine.spacing = 8; lookLine.setCustomSpacing(16, after: lookLine.arrangedSubviews[0]); lookLine.setCustomSpacing(16, after: bar)
+        lookLine.setHuggingPriority(.required, for: .horizontal)     // its natural width: the gaps stay 16 pt, Outline doesn't drift right
         let lower = NSTextField(labelWithString: L("Lower")), higher = NSTextField(labelWithString: L("Higher"))
         for l in [lower, higher] { l.font = .systemFont(ofSize: 11); l.textColor = .secondaryLabelColor }
         let controls = NSStackView(views: [sizeRow, lookLine, row(L("Position:"), [lower, position, higher])])
         controls.orientation = .vertical; controls.alignment = .leading; controls.spacing = 12
-        let stack = NSStackView(views: [heading(L("When a video opens")), onCheck, row(L("Prefer:"), [prefer]), hint,
-                                        heading(L("Look")), controls, previewBox])
+        var views: [NSView] = [heading(L("When a video opens")), onCheck, row(L("Prefer:"), [prefer]), hint,
+                               heading(L("Look")), controls, previewBox]
+        if OpenSubtitles.enabled { views += onlineSection(heading) }
+        let stack = NSStackView(views: views)
         stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 12
         stack.setCustomSpacing(28, after: hint)
         for i in [0, 4] { stack.setCustomSpacing(8, after: stack.arrangedSubviews[i]) }        // headings sit close to their section
         stack.setCustomSpacing(20, after: controls)
+        if OpenSubtitles.enabled { stack.setCustomSpacing(28, after: previewBox); stack.setCustomSpacing(8, after: stack.arrangedSubviews[7]) }
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
@@ -181,6 +187,29 @@ final class SubtitlesPane: NSViewController {
         sync()
     }
     @objc private func resetAll() { SubtitleStyle.reset(); sync() }
+
+    /// File › Search Online Subtitles…: the language it starts in. No account option (owner 2026-12-15).
+    private func onlineSection(_ heading: (String) -> NSTextField) -> [NSView] {
+        func row(_ label: String, _ v: NSView) -> NSView {
+            let l = NSTextField(labelWithString: label); l.widthAnchor.constraint(equalToConstant: 80).isActive = true     // the page's label column
+            let s = NSStackView(views: [l, v]); s.spacing = 8; return s
+        }
+        let hint = NSTextField(wrappingLabelWithString: L("File › Search Online Subtitles looks on OpenSubtitles.com. Nothing is sent until you open it: then the words, the language and a fingerprint of the video's size and ends, never the video. You get 5 downloads a day, with no account needed."))
+        hint.font = .systemFont(ofSize: 11); hint.textColor = .secondaryLabelColor
+        hint.widthAnchor.constraint(equalToConstant: 520).isActive = true; hint.preferredMaxLayoutWidth = 520
+        for l in OpenSubtitles.languages { osLang.addItem(withTitle: l.name) }
+        osLang.selectItem(at: OpenSubtitles.languages.firstIndex { $0.code == OpenSubtitles.language } ?? 0)
+        osLang.target = self; osLang.action = #selector(osLangChanged)
+        return [heading(L("Online subtitles")), hint, row(L("Language:"), osLang)]
+    }
+    @objc private func osLangChanged() {
+        OpenSubtitles.language = OpenSubtitles.languages[max(0, osLang.indexOfSelectedItem)].code
+        osBadge(String(format: L("Online subtitles: %@"), osLang.titleOfSelectedItem ?? ""))
+    }
+    /// The HUD badge every setting change shows, on a player window if one is open.
+    private func osBadge(_ text: String) {
+        (NSApp.orderedWindows.lazy.compactMap { $0.windowController as? PlayerWindowController }.first)?.view.flashMessage(text)
+    }
 
     // harnesses
     func setForTest(textColor: NSColor?, outline: CGFloat, outlineColor: NSColor) {

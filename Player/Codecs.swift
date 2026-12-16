@@ -91,7 +91,13 @@ enum MKVCodecs {
         }
         // sizes and colour codes come straight from the file; out of range they would trap in Int32() or the products below
         guard let cp, (1...16384).contains(t.width), (1...16384).contains(t.height), [t.primaries, t.transfer, t.matrix].allSatisfy({ (0...255).contains($0) }) else { return nil }
-        var ext: [CFString: Any] = [kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: [atom: cp]]
+        var atoms: [String: Any] = [atom: cp]
+        var code = codec
+        // Dolby Vision profile 5 (owner relayed 2026-12-15: green and purple pictures): its colours are IPT, not Y'CbCr, and
+        // only VideoToolbox's Dolby Vision decode ('dvh1' with the record, as in MP4) turns them into a picture. Other
+        // profiles have an HDR10 or HLG picture underneath, which plain HEVC shows: that is the fallback, kept as it was.
+        if codec == kCMVideoCodecType_HEVC, let d = t.dovi, t.doviProfile == 5 { code = 0x64766831; atoms[d.atom] = d.record }   // 'dvh1'
+        var ext: [CFString: Any] = [kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: atoms]
         if codec == kCMVideoCodecType_HEVC, t.transfer == 2 || t.primaries == 2, let vui = hevcColour(cp) {   // many muxers (ffmpeg's among them) leave HDR tags only in the stream
             for (k, v) in vui where ext[k] == nil { ext[k] = v }
         }
@@ -111,7 +117,7 @@ enum MKVCodecs {
                 kCMFormatDescriptionKey_PixelAspectRatioVerticalSpacing: t.displayHeight * t.width]
         }
         var f: CMVideoFormatDescription?
-        guard CMVideoFormatDescriptionCreate(allocator: nil, codecType: codec, width: Int32(t.width), height: Int32(t.height),
+        guard CMVideoFormatDescriptionCreate(allocator: nil, codecType: code, width: Int32(t.width), height: Int32(t.height),
                                              extensions: ext as CFDictionary, formatDescriptionOut: &f) == noErr else { return nil }
         return f
     }

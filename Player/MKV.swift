@@ -22,6 +22,10 @@ final class MKVFile {
         var name = ""
         // colour (ISO/IEC 23091-4 code points)
         var matrix = 2, transfer = 2, primaries = 2, range = 0
+        /// The Dolby Vision configuration record (BlockAdditionMapping of type dvcC, dvvC or dvwC) and that type's name.
+        var dovi: (atom: String, record: Data)?
+        /// Its profile (5: IPT colour, no HDR10 picture to fall back to; 7 and 8: an HDR10 or HLG picture underneath).
+        var doviProfile: Int? { dovi.flatMap { $0.record.count > 2 ? Int($0.record[$0.record.startIndex + 2] >> 1) : nil } }
     }
 
     struct Packet {
@@ -339,6 +343,17 @@ final class MKVFile {
             case 0x88: t.isDefault = self.uint(o, n) != 0
             case 0x22B59C: t.language = self.string(o, n)
             case 0x536E: t.name = self.string(o, n)
+            case 0x41E4:                                         // BlockAdditionMapping: Dolby Vision's record lives here in Matroska
+                var type: Int64 = 0, extra: Data?
+                self.children(o, o + n) { bid, bo, bn in
+                    switch bid {
+                    case 0x41E7: type = self.uint(bo, bn)
+                    case 0x41ED: if (4...64).contains(bn) { extra = Data(bytes: self.base + bo, count: bn) }   // the record is 24 bytes
+                    default: break
+                    }
+                }
+                let names: [Int64: String] = [0x64766343: "dvcC", 0x64767643: "dvvC", 0x64767743: "dvwC"]
+                if let a = names[type], let extra, t.dovi == nil { t.dovi = (a, extra) }
             case 0xE0:
                 self.children(o, o + n) { vid, vo, vn in
                     switch vid {

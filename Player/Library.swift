@@ -80,7 +80,59 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     private let search = NSSearchField()
     private let title = NSTextField(labelWithString: L("Library"))
     private let empty = NSTextField(labelWithString: L("Drop files here, or click + to add them."))
-    private let more = NSButton(), mover = NSButton(), closer = NSButton()
+    private let more = NSButton(), mover = NSButton(), closer = NSButton(), add = NSButton()
+    private var bar: NSStackView?, listScroll: NSScrollView?
+
+    /// Which page the panel shows: the Library, or the Subtitles page (`SubtitlePage`, File › Search Online Subtitles…).
+    /// Not kept between launches: the panel reopens as the Library.
+    enum Page { case library, subtitles }
+    private(set) var page = Page.library
+    private var subsMade: SubtitlePage?
+    private weak var subsFor: PlayerWindowController?      // the player the Subtitles page searches for
+    private var subs: SubtitlePage {
+        if let s = subsMade { return s }
+        let s = SubtitlePage(); subsMade = s
+        s.query.delegate = self; s.query.isHidden = true; s.body.isHidden = true
+        bar?.insertArrangedSubview(s.query, at: 2)
+        s.body.translatesAutoresizingMaskIntoConstraints = false
+        panel.addSubview(s.body)
+        if let bar { NSLayoutConstraint.activate([s.body.topAnchor.constraint(equalTo: bar.bottomAnchor), s.body.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 6),
+                                                  s.body.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -6), s.body.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -6)]) }
+        s.onFile = { [weak self] dest, left in
+            guard let v = self?.subsFor?.view else { return }
+            v.addSubtitleFiles([dest])
+            if let left, left < 5 { v.flashMessage(String(format: L("%d subtitle downloads left today"), max(0, left))) }
+        }
+        return s
+    }
+    private func setPage(_ p: Page) {
+        page = p
+        let subtitles = p == .subtitles
+        if subtitles || subsMade != nil { subs.query.isHidden = !subtitles; subs.body.isHidden = !subtitles }
+        title.stringValue = subtitles ? L("Subtitles") : L("Library")
+        floatingMade?.title = title.stringValue
+        panel.setAccessibilityLabel(title.stringValue)
+        closer.toolTip = subtitles ? L("Close Subtitles") : L("Close the Library"); closer.setAccessibilityLabel(closer.toolTip)
+        for v in [search, add, more] as [NSView] { v.isHidden = subtitles }
+        listScroll?.isHidden = subtitles
+        empty.isHidden = subtitles || !items.isEmpty
+    }
+    /// File › Search Online Subtitles… for this player: the panel opens (or turns) to the Subtitles page and searches;
+    /// again while that page is up for the same player, it closes.
+    func showSubtitles(for wc: PlayerWindowController) {
+        guard OpenSubtitles.enabled, let url = wc.view.nowURL else { return }
+        if isOpen, page == .subtitles, subsFor === wc, !waiting { close(); return }
+        subsFor = wc
+        setPage(.subtitles)
+        subs.show(video: url)
+        if isOpen, dockedIn === wc || floatingShown { settle(in: wc) } else { open(in: wc) }
+        DispatchQueue.main.async { [weak self] in self?.focusSearch() }
+    }
+    /// A video was put in a player: with the Subtitles page up for it, the page searches for the new one.
+    func videoChanged(in wc: PlayerWindowController) {
+        guard isOpen, page == .subtitles, subsFor === wc, let url = wc.view.nowURL else { return }
+        subs.show(video: url)
+    }
     private var shownAs: Place?                       // the place the columns are set up for
     private weak var dockedIn: PlayerWindowController?
     private var floatingMade: NSPanel?                // its own window, made the first time it is wanted
@@ -118,7 +170,10 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     // MARK: - Showing it
 
     /// View › Library: slides it out, or away again.
-    func toggle() { if isOpen, waiting { waiting = false; settle(fallback: true) } else if isOpen { close() } else { open() } }
+    func toggle() {
+        if page == .subtitles { setPage(.library); if isOpen { refresh(); focusSearch() } else { open() }; return }   // from the Subtitles page, ⌘L is the Library
+        if isOpen, waiting { waiting = false; settle(fallback: true) } else if isOpen { close() } else { open() }
+    }
 
     func open(in target: PlayerWindowController? = nil) {
         isOpen = true; waiting = false
@@ -497,7 +552,10 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     /// The caret is in the search field. Only then do the player's keys step aside; with the list or the bare panel
     /// active, Space, ← and → and every other player key still work the video (owner, 2026-12-13). The list keeps
     /// ↑, ↓, Return and Delete for itself (`LibraryTable.keyDown`).
-    var typing: Bool { (panel.window?.firstResponder as? NSView)?.isDescendant(of: search) == true }
+    var typing: Bool {
+        guard let v = panel.window?.firstResponder as? NSView else { return false }
+        return v.isDescendant(of: search) || subsMade.map { v.isDescendant(of: $0.query) } == true
+    }
     /// The drawer or the separate window.
     func holds(_ w: NSWindow) -> Bool { w === drawerMade || w === floatingMade }
     // Where the keys go (owner, 2026-12-13): ⌘L opens with the caret in the search field; Tab there hands the keys back
@@ -506,11 +564,12 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     func focusSearch() {
         guard isOpen, let w = panel.window else { return }
         if holds(w) { w.makeKey() }
-        w.makeFirstResponder(search)
+        w.makeFirstResponder(page == .subtitles ? subs.query : search)
     }
     /// The list, at its first row (from the search field: the first result).
     func focusList() {
         guard isOpen, let w = panel.window else { return }
+        let table = page == .subtitles ? subs.table : self.table
         w.makeFirstResponder(table)
         if table.numberOfRows > 0 { table.selectRowIndexes([0], byExtendingSelection: false); table.scrollRowToVisible(0) }
     }
@@ -558,7 +617,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     private func makeFloating() -> NSPanel {
         let w = LibraryDrawer(contentRect: NSRect(x: 0, y: 0, width: 620, height: 320), styleMask: [.titled, .closable, .resizable, .utilityWindow, .hudWindow],
                         backing: .buffered, defer: false)
-        w.title = L("Library")
+        w.title = title.stringValue
         w.minSize = NSSize(width: 300, height: 160)
         w.isReleasedWhenClosed = false
         w.hidesOnDeactivate = false
@@ -587,12 +646,11 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         search.controlSize = .small; search.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         search.setContentHuggingPriority(.defaultLow, for: .horizontal)
         search.setAccessibilityLabel(L("Search the Library by name"))
-        let add = NSButton()
         button(add, "plus", L("Add Files…"), #selector(addFiles(_:)))
         button(more, "ellipsis.circle", L("Library Options"), #selector(showOptions(_:)))
         button(mover, "macwindow.on.rectangle", "", #selector(toggleWindow(_:)))
         button(closer, "xmark", L("Close the Library"), #selector(closeClicked(_:)))
-        let bar = NSStackView(views: [title, search, add, more, mover, closer])
+        let bar = NSStackView(views: [title, search, add, more, mover, closer]); self.bar = bar
         bar.orientation = .horizontal; bar.spacing = 4
         bar.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 4, right: 8)
         bar.translatesAutoresizingMaskIntoConstraints = false
@@ -626,7 +684,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         let rowMenu = NSMenu(); rowMenu.delegate = self
         table.menu = rowMenu
 
-        let scroll = NSScrollView()
+        let scroll = NSScrollView(); listScroll = scroll
         scroll.documentView = table
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true; scroll.hasHorizontalScroller = true; scroll.autohidesScrollers = true
@@ -637,7 +695,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         empty.font = .systemFont(ofSize: 12); empty.textColor = .tertiaryLabelColor; empty.alignment = .center
         empty.lineBreakMode = .byWordWrapping; empty.maximumNumberOfLines = 0
         empty.translatesAutoresizingMaskIntoConstraints = false
-        panel.onDrop = { [weak self] urls in self?.add(Playlist.droppable(urls)) }   // drops are sifted; files chosen in Add Files… are taken as they are
+        panel.onDrop = { [weak self] urls in if self?.page == .library { self?.add(Playlist.droppable(urls)) } }   // drops are sifted; files chosen in Add Files… are taken as they are
         panel.onGrab = { [weak self] e in self?.grab(e) }
         panel.addSubview(bar); panel.addSubview(scroll); panel.addSubview(empty)
         let top = bar.topAnchor.constraint(equalTo: panel.topAnchor); barTop = top
@@ -863,7 +921,7 @@ final class Library: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
             idx.sort { s.ascending ? less($0, $1) : less($1, $0) }
         }
         shown = idx
-        empty.isHidden = !items.isEmpty
+        empty.isHidden = page == .subtitles || !items.isEmpty
         table.reloadData(); fitColumns()
         table.selectRowIndexes(IndexSet(shown.indices.filter { selected.contains(items[shown[$0]].path) }), byExtendingSelection: false)
     }

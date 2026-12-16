@@ -100,7 +100,7 @@ enum MainMenu {
             { add(file, rows(.openFile, .openURL))
               dynamic(file, "Open Recent")
               add(file, rows(.openMostRecent)) },
-            { add(file, rows(.addSubtitleFile)) },
+            { add(file, rows(.addSubtitleFile) + (OpenSubtitles.enabled ? rows(.searchSubtitles) : [])) },
             { add(file, rows(.closeWindow, .saveWebVideo, .editAudio, .exportAudio))
               item(file, L("Save…"), #selector(RecorderWindowController.saveDocument(_:)), "s", [.command]) },
         ])

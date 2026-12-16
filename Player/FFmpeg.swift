@@ -1649,6 +1649,34 @@ final class FFThumbnailer: PreviewSource {
 /// shown at `t`, and returns it at the video's own size (its square-pixel display size). Off the main thread.
 enum FFStill {
     /// `vividOnly`: the picture tone-mapped as Vivid does for an SDR screen, or nil if the video isn't PQ/HLG.
+    /// The frame on screen at `t` through the hardware decoder and the player's own table: Dolby Vision files, whose
+    /// colours FFmpeg can't convert (profile 5 came out green and purple; owner asked 2026-12-15). Decodes from the
+    /// keyframe to the frame, showing only that one; nil if the decoder refuses it.
+    static func frame(index: MediaIndex, at t: Double, vividOnly: Bool = false) -> CGImage? {
+        let d = index.frame(at: t), k = index.gopStart(for: d)
+        guard d - k < 2000, let s = index.makeSession(realTime: false) else { return nil }
+        defer { VTDecompressionSessionInvalidate(s) }
+        final class Box { var px: CVPixelBuffer? }
+        let box = Box()
+        for i in k...d {
+            guard let sb = index.sampleBuffer(i) else { continue }
+            let flags: VTDecodeFrameFlags = i == d ? [] : [._DoNotOutputFrame]
+            VTDecompressionSessionDecodeFrame(s, sampleBuffer: sb, flags: flags, infoFlagsOut: nil) { st, _, img, _, _ in
+                if i == d, st == noErr, let img { box.px = img }
+            }
+        }
+        VTDecompressionSessionWaitForAsynchronousFrames(s)
+        guard let px = box.px else { return nil }
+        let sz = CMVideoFormatDescriptionGetPresentationDimensions(index.format, usePixelAspectRatio: true, useCleanAperture: false)
+        return image(px, width: Int(sz.width.rounded()), height: Int(sz.height.rounded()), vividOnly: vividOnly)
+    }
+
+    /// Dolby Vision as described to the hardware decoder (MP4 dvh1/dvhe, Matroska profile 5).
+    static func isDolbyVision(_ f: CMFormatDescription) -> Bool {
+        let t = CMFormatDescriptionGetMediaSubType(f)
+        return t == 0x64766831 || t == 0x64766865
+    }
+
     static func frame(url: URL, at t: Double, vividOnly: Bool = false) -> CGImage? {
         guard let v = FFVideo(url: url, threads: true), v.supported else { return nil }
         let want = v.demux.startSeconds + max(0, t)
@@ -1661,13 +1689,19 @@ enum FFStill {
             if pts > want + 0.002 { if last == nil { last = px }; break }
             last = px
         }
-        guard var px = last else { return nil }
+        guard let px = last else { return nil }
+        return image(px, width: Int(v.displaySize.width), height: Int(v.displaySize.height), vividOnly: vividOnly)
+    }
+
+    /// A decoded picture as a screenshot at `width`×`height`: Vivid's SDR mapping first when `vividOnly` (nil for an SDR picture).
+    static func image(_ px: CVPixelBuffer, width: Int, height: Int, vividOnly: Bool) -> CGImage? {
+        var px = px
         if vividOnly {
             guard VividRenderer.isHDR(px) else { return nil }
             px = VividRenderer().process(px, to: .init(edr: false, peak: 203))
             guard !VividRenderer.isHDR(px) else { return nil }
         }
-        let w = max(2, Int(v.displaySize.width)) & ~1, h = max(2, Int(v.displaySize.height)) & ~1
+        let w = max(2, width) & ~1, h = max(2, height) & ~1
         var session: VTPixelTransferSession?
         VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &session)
         var out: CVPixelBuffer?
