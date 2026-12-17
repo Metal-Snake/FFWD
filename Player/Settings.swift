@@ -514,7 +514,10 @@ private final class SettingsTabs: NSTabViewController {
 
 final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     static let shared = SettingsWindowController()
-    private let list = NSStackView()
+    /// The rows, top down. Flipped, as the other pages' documents are: the clip view takes its flip from its document, and
+    /// `reload` scrolls in top-down terms. Unflipped, scrolling to the end after Add Shortcut put the list out of sight
+    /// until the next scroll-wheel turn pulled it back.
+    private let list = FlippedStackView()
     private let scroll = NSScrollView()
     private let search = NSSearchField()
     private var scrollHeight: NSLayoutConstraint!
@@ -936,6 +939,7 @@ private final class KeyRecorder: NSButton {
 
 /// Top-down coordinates, for a scroll view's document that starts at the top.
 final class FlippedView: NSView { override var isFlipped: Bool { true } }
+final class FlippedStackView: NSStackView { override var isFlipped: Bool { true } }
 
 extension SettingsWindowController {
     func toolbar(_ t: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar: Bool) -> NSToolbarItem? {
