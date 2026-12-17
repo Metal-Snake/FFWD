@@ -1450,7 +1450,7 @@ final class PlayerView: NSView {
                     newIndex = idx
                 } else {
                     Trace.log("airplay open on \(inheritedPlayer == nil ? "a new" : "the handed-over") player")
-                    let av = AVPlayerPlayback(asset: asset, player: inheritedPlayer)
+                    let av = AVPlayerPlayback(asset: asset, player: inheritedPlayer, retone: !remote && !forceAVPlayer)
                     adopt(av)
                     av.onRateChange = { [weak self] in self?.wakeClock() }
                     av.onExternalChange = { [weak self] in self?.syncAirPlayButton() }
@@ -1528,7 +1528,7 @@ final class PlayerView: NSView {
             // closed, or moved on to another video, while this one was opening: it must not start playing
             if tornDown { backend?.teardown(); return }
             guard let backend else { return }
-            if let s = startSound { backend.volume = s.volume; backend.isMuted = s.muted }
+            if let s = startSound { backend.volume = s.volume; backend.isMuted = s.muted } else { backend.volume = LastVolume.value }
             if Self.startMuted { backend.isMuted = true }
             if startInfo || !infoPanel.isHidden {
                 infoTask?.cancel(); infoTask = nil         // read again, now that the decoder is known
@@ -1605,7 +1605,9 @@ final class PlayerView: NSView {
                 eng.setIdle(!(self.backend ?? backend).isPlaying)      // damaged frames may have swapped players meanwhile
                 index = idx
                 engine = eng
-                previewSource = Thumbnailer(index: idx)
+                // Dolby Vision: the hardware decoder's own pictures are its base layer without the RPU (profile 5 came out cyan
+                // and green), so hover pictures come from FFmpeg, which applies it (DoviMapper)
+                previewSource = FFStill.isDolbyVision(idx.format) ? FFThumbnailer(url: url) : Thumbnailer(index: idx)
             }
         }
     }
@@ -2181,6 +2183,7 @@ final class PlayerView: NSView {
         let old = b.volume, raw = max(0, min(Boost.maxVolume, old + by))
         b.volume = abs(by) >= 0.01 ? (raw * 100).rounded() / 100 : ((old - 1) * (raw - 1) < 0 ? 1 : raw)
         if by != 0, b.isMuted { b.isMuted = false }
+        LastVolume.value = b.volume
         hud.alphaValue = 0
         volumeBadge.show(b.volume, muted: b.isMuted, in: bounds)
         controls.setVolume(b.volume, muted: b.isMuted)
@@ -2191,6 +2194,7 @@ final class PlayerView: NSView {
         guard let b = backend else { return }
         if onAirPlayScreen { controls.setVolume(b.volume, muted: b.isMuted); flash(hud, L("Use the TV's volume on AirPlay")); return }
         b.volume = max(0, min(Boost.maxVolume, v))
+        LastVolume.value = b.volume
         if b.isMuted && v > 0 { b.isMuted = false }
         controls.setVolume(b.volume, muted: b.isMuted)
         scheduleHide()
@@ -2698,9 +2702,14 @@ final class PlayerView: NSView {
         flash(hud, L("Saving screenshot…"))
         Task { @MainActor in
             var image: CGImage?
+            // Dolby Vision: FFmpeg first, which applies the picture's RPU (DoviMapper); the hardware decoder hands out its base
+            // layer with the RPU only attached for the screen to apply, so a still made from it is the raw IPT (profile 5: cyan)
             if let dv, b is NativePlayback {
                 let vivid = HDRMode.current == .vivid
-                image = await Task.detached { (vivid ? FFStill.frame(index: dv, at: t, vividOnly: true) : nil) ?? FFStill.frame(index: dv, at: t) }.value
+                image = await Task.detached {
+                    (vivid ? FFStill.frame(url: url, at: t, vividOnly: true) : nil) ?? FFStill.frame(url: url, at: t)
+                        ?? (vivid ? FFStill.frame(index: dv, at: t, vividOnly: true) : nil) ?? FFStill.frame(index: dv, at: t)
+                }.value
             }
             // Vivid: the picture as FFWD maps it, in SDR (a PNG has no HDR); nil for an SDR video, which goes on as before
             if image == nil, HDRMode.current == .vivid, url.isFileURL, b is NativePlayback || b is FFPlayback {
@@ -2710,6 +2719,7 @@ final class PlayerView: NSView {
             else if let asset {
                 let g = AVAssetImageGenerator(asset: asset)
                 g.appliesPreferredTrackTransform = true
+                g.videoComposition = (b as? AVPlayerPlayback)?.retone          // as it is on screen
                 g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
                 image = try? await g.image(at: CMTime(seconds: t, preferredTimescale: 90000)).image
                 if image == nil, url.isFileURL { image = await Task.detached { FFStill.frame(url: url, at: t) }.value }   // a codec AVFoundation can't decode
@@ -2734,6 +2744,7 @@ final class PlayerView: NSView {
     }
 
     private func trimIdle() {
+        trimWork = nil
         guard let backend, let index, let engine, !backend.isPlaying, !backend.isSuspended, !dragging else { return }
         let d = target ?? index.frame(at: backend.currentSeconds)
         Trace.log("app trim \(d)")
@@ -2995,26 +3006,13 @@ final class PlayerView: NSView {
         else { super.keyDown(with: e) }
     }
 
-    /// A double-click: full screen, or out of Picture in Picture back to the window as it was. A single click plays or pauses
-    /// (owner 2026-12-12, as in VLC, IINA and QuickTime), once the double-click time has passed with no second click, the button
-    /// up and neither the window nor a zoomed picture moved: a drag is never a click. Clicks on the control bar and other
-    /// overlays never reach this view.
+    /// A double-click: full screen, or out of Picture in Picture back to the window as it was. A single click does nothing
+    /// (owner 2026-12-16, issue 11: playing or pausing on a single click had to wait out the double-click time, up to a second;
+    /// right-click plays and pauses). Clicks on the control bar and other overlays never reach this view.
     override func mouseDown(with e: NSEvent) {
-        clickWork?.cancel(); clickWork = nil
         if e.clickCount == 2 { if gesturesLocked { return }; if inPiP { onTogglePiP?() } else { window?.toggleFullScreen(nil) }; return }
-        if e.clickCount == 1, !gesturesLocked, backend != nil {
-            let origin = window?.frame.origin, pan = picturePan
-            let w = DispatchWorkItem { [weak self] in
-                guard let self, !self.tornDown, NSEvent.pressedMouseButtons & 1 == 0,
-                      self.window?.frame.origin == origin, self.picturePan == pan else { return }
-                self.togglePlay()
-            }
-            clickWork = w
-            DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: w)
-        }
         super.mouseDown(with: e)
     }
-    private var clickWork: DispatchWorkItem?
     /// Full screen from Picture in Picture: back to the window first (the small floating window can't go full screen).
     private func goFullScreen() {
         if inPiP { onTogglePiP?() }
@@ -3178,7 +3176,18 @@ final class PlayerView: NSView {
         w.setFrame(r, display: true)
     }
 
-    override func mouseMoved(with e: NSEvent) { if !gesturesLocked { showControls() } }
+    override func mouseMoved(with e: NSEvent) { if !gesturesLocked { showControls(); warmForPlay() } }
+
+    /// The pointer moving over a paused player: Play may be next, so have the player ready (issue 11). Before the idle trim, the trim
+    /// waits again; after it, the player decodes its picture again now (a 4K file far from a keyframe took about 0.4 s at the press).
+    private func warmForPlay() {
+        guard backend?.isPlaying == false, ffDrag == nil, !dragging else { return }
+        if let w = trimWork, !w.isCancelled, pendingTrim == nil, target == nil { scheduleTrim(); return }
+        guard trimmed, let d = target, !resumeAfterSeek else { return }
+        trimmed = false
+        settleGen &+= 1
+        syncPlayer(d, gen: settleGen)
+    }
     override func mouseExited(with e: NSEvent) { scheduleHide(after: 0.15) }
 
     /// Pointer over the traffic-light corner: keep everything up while the user reaches for a button.
@@ -4284,5 +4293,14 @@ final class VolumeSlider: NSSlider {
     override func mouseDown(with e: NSEvent) {
         if e.clickCount == 2 { resetTo100(); return }
         super.mouseDown(with: e)
+    }
+}
+
+/// The volume last set (keys, swipes, the slider), for every video opened after it, also after a relaunch (owner,
+/// 2026-12-17). The level only: a mute is not carried into a new window.
+enum LastVolume {
+    static var value: Float {
+        get { let v = UserDefaults.standard.object(forKey: "volume") as? Float ?? 1; return max(0, min(Boost.maxVolume, v)) }
+        set { UserDefaults.standard.set(newValue, forKey: "volume") }
     }
 }

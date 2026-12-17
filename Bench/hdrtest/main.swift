@@ -50,6 +50,29 @@ func grab(_ w: NSWindow) -> (img: CGImage, px: [UInt8], W: Int, H: Int)? {
     ctx.draw(img, in: CGRect(x: 0, y: 0, width: W, height: H))
     return (img, px, W, H)
 }
+/// HDRTEST_HDR=1: the window as the screen shows it, EDR values kept (linear, 1.0 = SDR white): mean, median, 99th
+/// percentile and brightest luminance, and the 9 bars' luminance.
+@available(macOS 15, *) func grabHDR(_ w: NSWindow) -> String? {
+    let cfg = SCStreamConfiguration(); cfg.width = 1280; cfg.height = 720; cfg.showsCursor = false
+    cfg.captureDynamicRange = .hdrLocalDisplay; cfg.pixelFormat = kCVPixelFormatType_64RGBAHalf
+    cfg.colorSpaceName = CGColorSpace.extendedLinearDisplayP3
+    // macOS grants EDR headroom only to HDR on screen, and ramps it up: show the (parked) window a while first
+    park(); w.alphaValue = 1; spin(Double(ProcessInfo.processInfo.environment["HDRTEST_SHOW"] ?? "1.5") ?? 1.5)
+    let head = (w.screen ?? NSScreen.main)?.maximumExtendedDynamicRangeColorComponentValue ?? 1
+    guard let img = capture(w, cfg) else { return nil }
+    let W = img.width, H = img.height
+    var px = [Float](repeating: 0, count: W * H * 4)
+    let ctx = CGContext(data: &px, width: W, height: H, bitsPerComponent: 32, bytesPerRow: W * 16, space: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+    ctx.draw(img, in: CGRect(x: 0, y: 0, width: W, height: H))
+    func lum(_ x: Int, _ y: Int) -> Float { let i = (y * W + x) * 4; return 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2] }
+    var ls: [Float] = []
+    for y in stride(from: 0, to: H, by: 3) { for x in stride(from: 0, to: W, by: 3) { ls.append(lum(x, y)) } }
+    ls.sort()
+    let mean = ls.reduce(0, +) / Float(ls.count)
+    let bars = barX.map { String(format: "%.2f", lum(Int($0 * Double(W)), Int(0.08 * Double(H)))) }.joined(separator: " ")
+    return String(format: "headroom %.2f  mean %.3f  p50 %.3f  p99 %.3f  max %.3f  bars ", head, mean, ls[ls.count / 2], ls[ls.count * 99 / 100], ls.last ?? 0) + bars
+}
 func save(_ img: CGImage, _ path: String) {
     guard let d = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, UTType.png.identifier as CFString, 1, nil) else { return }
     CGImageDestinationAddImage(d, img, nil); CGImageDestinationFinalize(d)
@@ -87,6 +110,7 @@ for path in CommandLine.arguments.dropFirst(2) {
     print("\(name)\t\(kind)\tmoved \(String(format: "%.2f", moved))s\twin \(W)x\(H) box \(bw)x\(bh)@\(x0),\(y0)\tmeanL \(String(format: "%.1f", sumL / n))\tmeanSat \(String(format: "%.3f", sumS / n))\tbars " + bars.map { "\($0.0),\($0.1),\($0.2)" }.joined(separator: " ")
           + (lastOut.value.map { "\tmapped " + bufferBars($0) } ?? "")
           + (lastSrc.value.map { CVPixelBufferGetPixelFormatType($0) == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange ? "\tsource " + bufferBars($0) : "" } ?? ""))
+    if ProcessInfo.processInfo.environment["HDRTEST_HDR"] == "1", #available(macOS 15, *), let h = grabHDR(w) { print("\(name)\tHDR (1.0 = SDR white) " + h) }
     lastOut.value = nil; lastSrc.value = nil
     w.orderOut(nil); wc.view.teardown(); spin(0.3)
 }

@@ -90,8 +90,11 @@ final class AVPlayerPlayback: Playback {
     private var rateWatch: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
 
+    /// FFWD's gamma for this file's pictures (`Retone`); nil until made, and for files it doesn't apply to.
+    private(set) var retone: AVVideoComposition?
     private func makeItem() -> AVPlayerItem {
         let item = AVPlayerItem(asset: asset)
+        item.videoComposition = retone
         item.audioTimePitchAlgorithm = .timeDomain
         item.audioMix = boostMix
         applyQuality(item)
@@ -99,7 +102,8 @@ final class AVPlayerPlayback: Playback {
     }
 
     /// `player`: the previous video's, when it was on an AirPlay screen, so the screen stays connected.
-    init(asset: AVURLAsset, player reuse: AVPlayer? = nil) {
+    /// `retone`: show SDR pictures at FFWD's gamma (local files, not handed to AirPlay).
+    init(asset: AVURLAsset, player reuse: AVPlayer? = nil, retone wants: Bool = false) {
         self.asset = asset
         self.player = reuse ?? AVPlayer()
         wasExternal = reuse != nil
@@ -121,6 +125,13 @@ final class AVPlayerPlayback: Playback {
         }
         playerLayer.player = player
         playerLayer.videoGravity = .resizeAspect
+        if wants, asset.url.isFileURL {
+            Task { @MainActor [weak self, asset] in
+                guard let c = await Retone.composition(for: asset), let self else { return }
+                self.retone = c
+                self.player.currentItem?.videoComposition = c
+            }
+        }
     }
 
     var isPlaying: Bool { player.rate != 0 }
@@ -476,10 +487,19 @@ final class NativePlayback: Playback {
         audioSource = source
         let n = index.byPTS.count
         let first = index.samples[Int(index.byPTS[0])].pts
-        let step = n > 1 ? Double(index.samples[Int(index.byPTS[n - 1])].pts - first) / Double(n - 1) : 0
+        var step = n > 1 ? Double(index.samples[Int(index.byPTS[n - 1])].pts - first) / Double(n - 1) : 0
         // constant rate: every timestamp within a quarter frame of the grid (checked over the first 600)
         let cfr = step > 0 && (0..<min(n, 600)).allSatisfy {
             abs(Double(index.samples[Int(index.byPTS[$0])].pts - first) - Double($0) * step) < step / 4
+        }
+        // the measured spacing comes from the frames read so far (a big Matroska file: its first 40 s) and is off by a fraction of a
+        // microsecond, which adds up: about 20 minutes in, two frames snapped to one place and one was dropped, again and again
+        // (issue 10, a 24 fps WEB MKV; 2000 frames in two hours, simulated). A standard rate is used exactly; `show` also never
+        // moves a frame more than a quarter frame.
+        if cfr, step > 0 {
+            let measured = Double(index.timescale) / step
+            let rates = [24000.0 / 1001, 24, 25, 30000.0 / 1001, 30, 48000.0 / 1001, 48, 50, 60000.0 / 1001, 60, 100, 120000.0 / 1001, 120, 12.5, 15]
+            if let r = rates.first(where: { abs(measured - $0) / $0 < 0.0002 }) { step = Double(index.timescale) / r }
         }
         grid = cfr ? (first, step) : nil
         fps = cfr ? Double(index.timescale) / step : 1 / max(index.frameDuration, 0.001)
@@ -671,7 +691,7 @@ final class NativePlayback: Playback {
         // on q, so after any reset queued by a seek (which stops the clock): started here on main, a silent
         // video's clock was stopped again by that reset and stayed at rate 0 while "playing"
         q.async { [self] in
-            if let sound { sound.play(rate: r) } else if isPlaying { sync.setRate(r, time: sync.currentTime()) }
+            if let sound { sound.playNow(rate: r) } else if isPlaying { sync.setRate(r, time: sync.currentTime()) }
             pump(gen)
         }
     }
@@ -841,6 +861,7 @@ final class NativePlayback: Playback {
     }
 
     private let vivid = VividRenderer()
+    private var lastShown: CMTime?
     private func show(_ image: CVImageBuffer, at t: CMTime, pts p: Int64, _ g: Int) {
         let image = vivid.process(image)                  // Vivid HDR: tone-mapped here, on q (a no-op otherwise)
         if outFormat == nil || !CMVideoFormatDescriptionMatchesImageBuffer(outFormat!, imageBuffer: image) {
@@ -850,8 +871,8 @@ final class NativePlayback: Playback {
         }
         var t = t
         if let g = grid {
-            let k = (Double(p - g.first) / g.step).rounded()
-            t = CMTime(seconds: (Double(g.first) + k * g.step) / Double(index.timescale), preferredTimescale: 1_000_000)
+            let k = (Double(p - g.first) / g.step).rounded(), on = Double(g.first) + k * g.step
+            if abs(on - Double(p)) < g.step / 4 { t = CMTime(seconds: on / Double(index.timescale), preferredTimescale: 1_000_000) }
         }
         var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: CMTimeScale(max(1, fps.rounded()))),
                                         presentationTimeStamp: t, decodeTimeStamp: .invalid)
@@ -863,6 +884,8 @@ final class NativePlayback: Playback {
         guard let sb else { return }
         if sync.rate > 0, CMTimeCompare(t, sync.currentTime()) < 0 { Trace.log("late \(p)"); FrameStats.note(late: true) } else { FrameStats.note(late: false) }
         if let l = queued.last, p <= l { Trace.log("ooo \(p) after \(l)") }
+        if Trace.fh != nil, let g = grid, let lt = lastShown, CMTimeCompare(t, lt) > 0 || abs((t - lt).seconds) < 0.001, abs((t - lt).seconds) < 0.5 * g.step / Double(index.timescale) || (t - lt).seconds > 1.5 * g.step / Double(index.timescale) { Trace.log("grid uneven \(p) \((t - lt).seconds)") }
+        lastShown = t
         display.sampleBufferRenderer.enqueue(sb)
         queued.append(p)
         targetQueuedGen = g

@@ -4,6 +4,7 @@
 #include <libavutil/avutil.h>
 #include <libavutil/channel_layout.h>
 #include <libavutil/pixdesc.h>
+#include <libavutil/dovi_meta.h>
 #include <libswscale/swscale.h>
 
 static inline int ff_eagain(void) { return AVERROR(EAGAIN); }

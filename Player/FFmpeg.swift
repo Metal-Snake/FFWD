@@ -634,6 +634,8 @@ final class FFVideo {
     let width: Int, height: Int
     let displaySize: CGSize
     let frameDuration: Double
+    private let p5: Bool?                                            // the stream's Dolby Vision record: profile 5 (nil: none)
+    private var dovi: DoviMapper?
 
     init?(url: URL, threads: Bool = true) {
         guard let d = FFDemux(url: url, type: AVMEDIA_TYPE_VIDEO) else { return nil }
@@ -655,6 +657,7 @@ final class FFVideo {
         // many pictures are decoded ahead and how often, so it is kept to what film and video use
         let fr = av_guess_frame_rate(d.ctx, d.avStream, nil)
         frameDuration = fr.num > 0 && fr.den > 0 ? min(1, max(1.0 / 240, 1 / av_q2d(fr))) : 1.0 / 30
+        p5 = DoviMapper.isProfile5(par)
     }
 
     deinit {
@@ -836,6 +839,11 @@ final class FFVideo {
             CVBufferSetAttachment(px, kCVImageBufferPixelAspectRatioKey,
                                   [kCVImageBufferPixelAspectRatioHorizontalSpacingKey: Int(displaySize.width),
                                    kCVImageBufferPixelAspectRatioVerticalSpacingKey: width] as CFDictionary, .shouldPropagate)
+        }
+        // Dolby Vision profile 5: IPT colour, mapped to an HDR10 picture with the RPU that came with it (issue 7)
+        if ten, p5 != false, !DoviMapper.off, let p = DoviMapper.params(frame, profile5: p5) {
+            if dovi == nil { dovi = DoviMapper() }
+            if let m = dovi?.map(px, p) { return m }
         }
         return px
     }
@@ -1163,7 +1171,7 @@ final class FFPlayback: Playback {
         endTimer = endWatch(replacing: endTimer, end: { $0.end }, steer: { $0.sound?.steer(rate: $0.rate) })
         if sound == nil { sync.setRate(r, time: sync.currentTime()) }
         let g = wanted.value
-        q.async { [self] in sound?.play(rate: r); pump(g) }       // after any reset queued by a seek
+        q.async { [self] in sound?.playNow(rate: r); pump(g) }       // after any reset queued by a seek
     }
 
     func pause() {
@@ -1619,7 +1627,9 @@ final class FFThumbnailer: PreviewSource {
         if gap > 0 { q.asyncAfter(deadline: .now() + gap) { [self] in next(spacing) } } else { q.async { [self] in next(0) } }
     }
 
+    private lazy var dovi = VividRenderer()            // Dolby Vision converted here: mapped as on screen (DoviMapper.mark)
     private func image(_ px: CVPixelBuffer, _ v: FFVideo) -> CGImage? {
+        let px = DoviMapper.marked(px) ? dovi.process(px, to: .init(edr: false, peak: 203)) : px
         let w = min(targetWidth, Int(v.displaySize.width)) & ~1
         let h = (w * Int(v.displaySize.height) / max(1, Int(v.displaySize.width))) & ~1
         if transfer == nil { VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &transfer) }
@@ -1649,9 +1659,10 @@ final class FFThumbnailer: PreviewSource {
 /// shown at `t`, and returns it at the video's own size (its square-pixel display size). Off the main thread.
 enum FFStill {
     /// `vividOnly`: the picture tone-mapped as Vivid does for an SDR screen, or nil if the video isn't PQ/HLG.
-    /// The frame on screen at `t` through the hardware decoder and the player's own table: Dolby Vision files, whose
-    /// colours FFmpeg can't convert (profile 5 came out green and purple; owner asked 2026-12-15). Decodes from the
-    /// keyframe to the frame, showing only that one; nil if the decoder refuses it.
+    /// The frame on screen at `t` through the hardware decoder and the player's own table: the fallback for a Dolby Vision
+    /// file FFmpeg can't read. Its pictures carry the RPU only as an attachment for the screen, so profile 5 comes out as its
+    /// raw IPT here (FFmpeg applies the RPU since 2026-12-17). Decodes from the keyframe to the frame, showing only that one;
+    /// nil if the decoder refuses it.
     static func frame(index: MediaIndex, at t: Double, vividOnly: Bool = false) -> CGImage? {
         let d = index.frame(at: t), k = index.gopStart(for: d)
         guard d - k < 2000, let s = index.makeSession(realTime: false) else { return nil }
@@ -1696,6 +1707,9 @@ enum FFStill {
     /// A decoded picture as a screenshot at `width`×`height`: Vivid's SDR mapping first when `vividOnly` (nil for an SDR picture).
     static func image(_ px: CVPixelBuffer, width: Int, height: Int, vividOnly: Bool) -> CGImage? {
         var px = px
+        if !vividOnly, DoviMapper.marked(px) {      // Dolby Vision converted here: FFWD's mapping, as on screen (DoviMapper.mark)
+            px = VividRenderer().process(px, to: .init(edr: false, peak: 203))
+        }
         if vividOnly {
             guard VividRenderer.isHDR(px) else { return nil }
             px = VividRenderer().process(px, to: .init(edr: false, peak: 203))

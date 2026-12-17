@@ -239,6 +239,7 @@ final class AudioOut {
         gen &+= 1
         paused = false
         node.stop()
+        pitch.reset(); limiter.reset()              // or what the time-pitch unit still held from before (85 ms) comes out first: a stutter of the old place (issue 11)
         decoder.reset(at: max(0, seconds))
         start = seconds
         scheduled = 0
@@ -377,6 +378,17 @@ final class SyncedAudio {
         out.rate = r
         aq.async { [out] in out.play() }
         clockFollows(r)
+    }
+
+    /// Play pressed: the pictures move at once and the sound is read from `latency` further on, so what is heard lines up with them
+    /// (issue 11: the picture waited for the sound to be heard, about a quarter second; that much sound is skipped instead).
+    func playNow(rate r: Float) {
+        out.rate = r
+        let lead = out.latency * Double(r), d = delay.value, t = sync.currentTime()
+        pending.bump()
+        calm.value = AudioOut.now() + out.latency + 0.5
+        sync.setRate(r, time: t)
+        aq.async { [out] in out.reset(at: t.seconds + lead - d); out.play() }
     }
 
     /// New speed: the time-pitch unit takes it at once; the pictures change when that audio is heard,

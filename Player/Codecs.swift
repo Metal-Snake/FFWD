@@ -1,6 +1,8 @@
 import AudioToolbox
 import CoreMedia
 import CoreVideo
+import AVFoundation
+import CoreImage
 import VideoToolbox
 import QuartzCore
 
@@ -318,7 +320,7 @@ func mappedBlock(_ p: UnsafeRawPointer, _ n: Int) -> CMBlockBuffer? {
 /// ramp: within 1 level of mpv on average, Bench/colortest). HDR (PQ, HLG) and unusual tags stay as they are.
 /// Each path honours a different tag: software pictures the sRGB curve, VideoToolbox's a plain gamma.
 enum DisplayTone {
-    private static let sdr: Set<String> = [kCVImageBufferTransferFunction_ITU_R_709_2 as String,
+    static let sdr: Set<String> = [kCVImageBufferTransferFunction_ITU_R_709_2 as String,
                                            kCVImageBufferTransferFunction_SMPTE_240M_1995 as String,
                                            kCVImageBufferTransferFunction_ITU_R_2020 as String]
 
@@ -354,6 +356,46 @@ enum DisplayTone {
     static func apply(_ px: CVImageBuffer) {
         if let t = CVBufferCopyAttachment(px, kCVImageBufferTransferFunctionKey, nil) as? String, !sdr.contains(t) { return }
         CVBufferSetAttachment(px, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB, .shouldPropagate)
+    }
+}
+
+/// FFWD's gamma for the SDR pictures AVPlayer draws (rotated phone videos, embedded captions, several video tracks…): macOS
+/// shows BT.709 lighter than mpv and IINA (about 1.96), and FFWD's own players retag such pictures (DisplayTone), but AVPlayer's
+/// can't be retagged. A Core Image video composition remaps each picture instead: a 64³ cube in CoreMedia's own 709 space
+/// takes a value v to the one that macOS's 709 curve turns into v^gamma. Measured through AVAssetImageGenerator on a ramp:
+/// within 2 levels of the same pixels tagged gamma 2.2, and a rotated file keeps its turn (the composition applies it).
+/// Not for streams (AVFoundation runs no composition on HLS), AirPlay (the receiver plays the file), PQ, HLG or Dolby Vision.
+enum Retone {
+    /// 2.2 as DisplayTone; Vivid's 2.4 (`richSDR`) when no picture preset is chosen. Read per picture, so a switch applies at once.
+    static var gamma: Double { HDRMode.current == .vivid && Picture.active == nil ? 2.4 : 2.2 }
+    private static let space = CVImageBufferCreateColorSpaceFromAttachments([kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2,
+        kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_709_2, kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2] as CFDictionary)?.takeRetainedValue()
+    private static let cubes = Locked<[Double: Data]>([:])
+    private static func cube(_ g: Double, _ cs: CGColorSpace) -> Data? {
+        if let d = cubes.value[g] { return d }
+        let n = 64
+        guard let lin = CGColorSpace(name: CGColorSpace.linearSRGB) else { return nil }
+        let m = (0..<n).map { i -> Float in
+            let l = pow(Double(i) / Double(n - 1), g)
+            return Float(CGColor(colorSpace: lin, components: [l, l, l, 1])?.converted(to: cs, intent: .relativeColorimetric, options: nil)?.components?[0] ?? CGFloat(l))
+        }
+        var d = [Float](); d.reserveCapacity(n * n * n * 4)
+        for b in 0..<n { for gg in 0..<n { for r in 0..<n { d += [m[r], m[gg], m[b], 1] } } }
+        let data = d.withUnsafeBufferPointer { Data(buffer: $0) }
+        cubes.value[g] = data
+        return data
+    }
+    /// The composition for `asset`, or nil when it has none to make (see above).
+    static func composition(for asset: AVAsset) async -> AVVideoComposition? {
+        guard let cs = space, let v = try? await asset.loadTracks(withMediaType: .video), v.count == 1,
+              let f = try? await v[0].load(.formatDescriptions).first, !FFStill.isDolbyVision(f) else { return nil }
+        if let t = CMFormatDescriptionGetExtension(f, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String, !DisplayTone.sdr.contains(t) { return nil }
+        _ = cube(2.2, cs)
+        return try? await AVVideoComposition.videoComposition(with: asset) { req in
+            guard let data = cube(gamma, cs), let f = CIFilter(name: "CIColorCubeWithColorSpace", parameters: [kCIInputImageKey: req.sourceImage, "inputCubeDimension": 64,
+                  "inputCubeData": data, "inputColorSpace": cs]), let out = f.outputImage else { req.finish(with: req.sourceImage, context: nil); return }
+            req.finish(with: out.cropped(to: req.sourceImage.extent), context: nil)
+        }
     }
 }
 

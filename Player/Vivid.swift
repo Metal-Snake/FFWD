@@ -314,6 +314,9 @@ final class VividRenderer {
 
     /// The picture to show: `px` itself unless the mode is Vivid and `px` is PQ or HLG. Waits for the GPU (call it off main).
     func process(_ px: CVPixelBuffer, to forced: Target? = nil) -> CVPixelBuffer {
+        // Dolby Vision from the hardware decoder: the base layer with its RPU attached, which the display layer applies; a
+        // mapped or adjusted copy would lose it and show the raw IPT (profile 5: cyan and green), so macOS keeps these
+        if forced == nil, CVBufferCopyAttachment(px, "DolbyVisionRPUData" as CFString, nil) != nil { return px }
         let out = mapped(px, to: forced)
         // a preset's figures, on top of its base; nothing at all (no GPU work) in Default, Vivid and a preset left at zero
         guard forced == nil, let p = Picture.active, !p.isNeutral else { return out }

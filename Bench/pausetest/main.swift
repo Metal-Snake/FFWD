@@ -35,6 +35,11 @@ for p in pauses {
     spin(0.2)
     NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
     spin(0.2)
+    // PAUSE_HOVER=1: the pointer moves over the video 0.6 s before Play (a made event handed to the view, never posted)
+    if ProcessInfo.processInfo.environment["PAUSE_HOVER"] == "1",
+       let ev = NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: 100, y: 100), modifierFlags: [], timestamp: 0, windowNumber: wc.window!.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
+        wc.view.mouseMoved(with: ev); spin(0.6)
+    }
     wc.view.togglePlay()                                          // play
     // how long until the clock moves again (a press that never takes shows as no movement within 4 s)
     let pressed = CACurrentMediaTime(), from = wc.view.backend!.currentSeconds
