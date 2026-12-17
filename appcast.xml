@@ -7,6 +7,27 @@
     <language>en</language>
     <!-- items: newest first -->
     <item>
+      <title>Version 0.5.7</title>
+      <pubDate>Thu, 17 Dec 2026 13:52:20 +0000</pubDate>
+      <sparkle:version>38</sparkle:version>
+      <sparkle:shortVersionString>0.5.7</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
+      <description><![CDATA[<meta name="color-scheme" content="light dark">
+<style>body{font:13px -apple-system,system-ui,sans-serif}h3{font-size:14px;margin:14px 0 2px}p{margin:0 0 6px}ul{margin:4px 0 0;padding-left:18px}li{margin:1px 0}</style>
+<h3>Instant play and pause</h3>
+<p>Space and the play button now start and stop the video at once, with no stutter and no snippet of sound from before the pause. A single click on the video no longer plays or pauses (it had to wait to tell a click from a double-click); right-click does instead.</p>
+<h3>Dolby Vision everywhere</h3>
+<p>Dolby Vision profile 5 now shows its true colours in TS and other files too, and in every screenshot and hover picture. On an HDR screen it plays as HDR, like any other HDR video.</p>
+<h3>Richer colour in more files</h3>
+<p>Rotated phone videos and files with built-in captions now get the same colour as every other video, and Vivid’s richer look too.</p>
+<ul>
+<li>Smooth playback deep into long MKV files (no more stretches of jerky frames).</li>
+<li>FFWD remembers the volume you last set.</li>
+<li>In the browser extension, D now resets the speed and R goes to your preferred speed, as in FFWD.</li>
+</ul>]]></description>
+      <enclosure url="https://github.com/Mstormer/FFWD/releases/download/update-files/FFWD-0.5.7-update.zip" type="application/zip" sparkle:edSignature="QaZ1ofNBFlB1XN8n2TLRu1inFBCg8EKpPMCCM8Dv42O+AH/2s9wmnOWNvvP49uclYvZXymfM98cd7MM4mxEKBg==" length="18573794"/>
+    </item>
+    <item>
       <title>Version 0.5.6</title>
       <pubDate>Wed, 16 Dec 2026 05:44:43 +0000</pubDate>
       <sparkle:version>37</sparkle:version>
