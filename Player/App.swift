@@ -800,6 +800,12 @@ enum PlayerSize {
     /// The smallest the blank window (nothing open yet) can be dragged to; with a video it can go smaller.
     static let blankMinimum = NSSize(width: 380, height: 230)
     static let floor: CGFloat = 200                      // narrowest width worth remembering
+    /// View › Actual Size puts one video pixel on one screen pixel (on, the default) or on one point, as QuickTime Player does
+    /// (off: twice the size on a Retina screen). Settings › General › Window size.
+    static var actualSizeInScreenPixels: Bool {
+        get { UserDefaults.standard.object(forKey: "actualSizeScreenPixels") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "actualSizeScreenPixels") }
+    }
     static var width: CGFloat? {
         get { let v = UserDefaults.standard.double(forKey: key); return v > 0 ? max(floor, CGFloat(v)) : nil }
         set { UserDefaults.standard.set(newValue.map(Double.init) ?? 0, forKey: key) }
@@ -1504,6 +1510,7 @@ final class PlayerView: NSView {
         Task { @MainActor in
             let opened = CACurrentMediaTime()
             var size = CGSize.zero
+            var pixelHeight: CGFloat = 0                     // set where `size` is a display shape, not pixels (Matroska)
             var asset = AVURLAsset(url: url)
             var newIndex: MediaIndex?
             var playAsset: AVURLAsset?
@@ -1597,6 +1604,7 @@ final class PlayerView: NSView {
                 chapters = mkv.chapters
                 let v = mkv.video!
                 size = CGSize(width: v.displayWidth > 0 ? v.displayWidth : v.width, height: v.displayHeight > 0 ? v.displayHeight : v.height)
+                pixelHeight = CGFloat(v.height)                // DisplayWidth/Height may be ratio units (16×9), not pixels
             } else if let (mkv, v, a, extras) = await Task.detached(operation: { [startAudio] () -> (MKVFile?, FFVideo, AudioSource?, FFExtras)? in
                           // WMV, VC-1, VP9 the hardware decoder refuses, AVI, VOB…: decoded in software by the bundled FFmpeg.
                           // Matroska: when FFmpeg decodes all of it, it reads the file as it plays (instant, even on a
@@ -1651,6 +1659,7 @@ final class PlayerView: NSView {
             if size.width == 0, url.isFileURL { showSoundArt() }     // a web video has no size yet when it opens (owner saw the waveform over YouTube, 2026-12-12)
             CATransaction.commit()
             videoSize = size
+            videoPixelHeight = pixelHeight > 0 ? pixelHeight : size.height
             fitWindow()
             controls.duration = duration
             applyChapterMarks()
@@ -1836,7 +1845,7 @@ final class PlayerView: NSView {
         inTick = true; defer { inTick = false }
         applyVideoFit()                                       // a native player that woke from its suspend has a fresh layer
         // a web video has no size when it opens: taken once the stream says it, so Rotate and Aspect Ratio are not left dimmed
-        if videoSize.width == 0, let av = backend as? AVPlayerPlayback, av.playingSize.width > 0 { videoSize = av.playingSize }
+        if videoSize.width == 0, let av = backend as? AVPlayerPlayback, av.playingSize.width > 0 { videoSize = av.playingSize; videoPixelHeight = av.playingSize.height }
         if let h = waveHold, SeekWave.on, videoPeaks == nil, (backend as? AVPlayerPlayback)?.audibleTrackID.map({ $0 != h }) == true { applySeekWave() }   // the switched track is playing now
         if !waveTried, backend != nil, duration > 0 { waveTried = true; applySeekWave() }   // a video opened with the waveform seek bar on
         if CACurrentMediaTime() - lastSaved > 5, backend?.isPlaying == true { savePosition(now: false) }
@@ -2977,6 +2986,7 @@ final class PlayerView: NSView {
             case .pinControlBar: item.title = controlsPinned ? L("Unpin Controls") : L("Pin Controls"); return true
             case .toggleSeekWave: item.state = SeekWave.on ? .on : .off; return canWave
             case .rotateRight, .rotateLeft: return backend != nil && videoSize.width > 0      // nothing to turn in a sound file
+            case .windowSize: return backend != nil && videoSize.width > 0 && !inPiP          // no size of its own for a sound file
             case .videoFit: item.title = videoFit.menuTitle; return backend != nil
             case .toggleHDRMode: item.title = L("Next Picture Mode"); item.state = .off; return true   // a verb, as the HIG asks of toggled items ("Default" alone read as a state)
             case .cycleAspect, .customAspect: if c.action == .customAspect { item.state = aspect.map { !AspectRatio.isPreset($0) } == true ? .on : .off }; return backend != nil && videoSize.width > 0
@@ -3059,6 +3069,7 @@ final class PlayerView: NSView {
         case .zoomIn: zoomStep(in: true)
         case .zoomOut: zoomStep(in: false)
         case .zoomReset: if pictureZoom > 1.001 { setPictureZoom(1, pan: .zero) } else { flash(hud, L("Whole picture")) }
+        case .windowSize: setWindowSize(scale: CGFloat(sc.value))
         case .cycleAspect: cycleAspect()
         case .rotateRight: rotate(by: 1)
         case .rotateLeft: rotate(by: -1)
@@ -3290,6 +3301,39 @@ final class PlayerView: NSView {
         w.setFrame(r, display: true)
     }
 
+    /// View › Half Size, Actual Size and Double Size: the window shows the video at `scale` times its own pixels. At 1× one video
+    /// pixel lands on one screen pixel, so on a Retina screen a 1080p video is 540 points tall; with
+    /// `PlayerSize.actualSizeInScreenPixels` off, on one point (1080 points tall). The height follows the video's
+    /// pixels; the width follows the shape on screen, so anamorphic video and a chosen aspect ratio keep their shape. A size
+    /// the screen can't hold becomes the largest that fits, with the same shape.
+    func setWindowSize(scale: CGFloat) {
+        guard !inPiP, let w = window, let screen = w.screen, scale > 0 else { return }
+        if w.styleMask.contains(.fullScreen) { flash(hud, L("Leave full screen to change the window size")); return }
+        let seen = shape                                         // the picture's shape as shown: rotation and aspect ratio applied
+        guard seen.width > 0, seen.height > 0, videoSize.width > 0, videoSize.height > 0, videoPixelHeight > 0 else { return }
+        // turned a quarter, the video's width stands up: its pixels across, in the video's own shape
+        let pixelHeight = quarter % 2 == 1 ? videoPixelHeight * videoSize.width / videoSize.height : videoPixelHeight
+        if pictureZoom > 1.001 { setPictureZoom(1, pan: .zero) }  // a zoomed-in picture isn't shown at any size of its own
+        let pixelsPerPoint = PlayerSize.actualSizeInScreenPixels ? screen.backingScaleFactor : 1
+        var height = pixelHeight * scale / pixelsPerPoint
+        var width = height * seen.width / seen.height
+        let visible = screen.visibleFrame
+        let shrink = min(1, visible.width / width, visible.height / height)          // below 1: too big for the screen
+        width *= shrink; height *= shrink
+        let grow = max(1, PlayerSize.floor / width)                                    // above 1: too small for the controls
+        width *= grow; height *= grow
+        width = width.rounded(); height = height.rounded()
+        // keep the window's centre where it was, then move it back onto the screen if it now pokes out
+        let f = w.frame
+        var r = NSRect(x: (f.midX - width / 2).rounded(), y: (f.midY - height / 2).rounded(), width: width, height: height)
+        r.origin.x = min(max(r.minX, visible.minX), visible.maxX - r.width)
+        r.origin.y = min(max(r.minY, visible.minY), visible.maxY - r.height)
+        zoomCarry = nil
+        w.setFrame(r, display: true)
+        let text = shrink < 1 ? L("Largest size") : grow > 1 ? L("Smallest size") : Shortcuts.title(.windowSize, Double(scale))
+        flash(hud, text)
+    }
+
     override func mouseMoved(with e: NSEvent) { if !gesturesLocked { showControls(); warmForPlay() } }
 
     /// The pointer moving over a paused player: Play may be next, so have the player ready (issue 11). Before the idle trim, the trim
@@ -3422,6 +3466,8 @@ final class PlayerView: NSView {
     }
     /// The video's own shape (zero for sound only).
     private(set) var videoSize = CGSize.zero
+    /// The video's height in pixels, for Actual Size: `videoSize` is only its shape for a Matroska file whose display size is a ratio.
+    private(set) var videoPixelHeight: CGFloat = 0
     /// Where the picture goes inside the player, for a chosen aspect ratio: whole (Fit), covering with the edges cut (Fill), or the
     /// whole area (Stretch). With no ratio chosen the layers fill the area and the layer's own gravity does the same (`videoFit.gravity`).
     private func pictureRect() -> CGRect {

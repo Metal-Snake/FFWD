@@ -23,6 +23,8 @@
 "AAC and M4A" = "AAC und M4A";
 "AVI and DivX" = "AVI und DivX";
 "About FFWD" = "Über FFWD";
+"Actual Size" = "Originalgröße";
+"Actual Size uses the screen's own pixels" = "Originalgröße nutzt die Pixel des Bildschirms";
 "Add Shortcut" = "Kurzbefehl hinzufügen";
 "Add Subtitle File…" = "Untertiteldatei hinzufügen …";
 "Added." = "Hinzugefügt.";
@@ -108,6 +110,7 @@
 "Done" = "Fertig";
 "Done. FFWD now opens these." = "Fertig. FFWD öffnet diese jetzt.";
 "Done. The earlier apps are back." = "Fertig. Die früheren Apps sind wieder zugeordnet.";
+"Double Size" = "Doppelte Größe";
 "Downloading…" = "Wird geladen …";
 "Downloads" = "Downloads";
 "Drag on one track to select a part of it, or across both tracks. Click to move the playhead." = "Ziehe auf einer Spur, um einen Teil davon auszuwählen, oder über beide Spuren. Klicke, um die Abspielposition zu bewegen.";
@@ -156,6 +159,7 @@
 "HDR video:" = "HDR-Video:";
 "HDR: Default" = "HDR: Standard";
 "HDR: Vivid" = "HDR: Lebendig";
+"Half Size" = "Halbe Größe";
 "Heavy" = "Sehr dick";
 "Hebrew" = "Hebräisch";
 "Help" = "Hilfe";
@@ -180,7 +184,9 @@
 "Language" = "Sprache";
 "Language:" = "Sprache:";
 "Larger Subtitles" = "Größere Untertitel";
+"Largest size" = "Maximale Größe";
 "Last chapter" = "Letztes Kapitel";
+"Leave full screen to change the window size" = "Verlasse den Vollbildmodus, um die Fenstergröße zu ändern";
 "Leave full screen to use Picture in Picture" = "Verlasse den Vollbildmodus, um Bild-in-Bild zu verwenden";
 "License:" = "Lizenz:";
 "Look" = "Aussehen";
@@ -368,11 +374,13 @@
 "Show Playlist" = "Playlist einblenden";
 "Show/Hide Subtitles" = "Untertitel ein-/ausblenden";
 "Size" = "Größe";
+"Size %g×" = "Größe %g×";
 "Size:" = "Größe:";
 "Skip Back %@" = "%@ zurück";
 "Skip Forward %@" = "%@ vor";
 "Slower" = "Langsamer";
 "Smaller Subtitles" = "Kleinere Untertitel";
+"Smallest size" = "Minimale Größe";
 "Sound from One App" = "Ton einer einzelnen App";
 "Source code:" = "Quellcode:";
 "Source for FFmpeg, LAME and dav1d:" = "Quellcode von FFmpeg, LAME und dav1d:";
@@ -454,6 +462,7 @@
 "Use the TV's volume on AirPlay" = "Bei AirPlay die Lautstärke des Fernsehers verwenden";
 "Video" = "Video";
 "View" = "Darstellung";
+"View › Actual Size shows one video pixel on one pixel of a Retina screen: a 1080p video is 540 points tall and pixel-sharp. Off: one video pixel per point, as QuickTime Player does, twice that size." = "Darstellung › Originalgröße zeigt ein Videopixel auf einem Pixel eines Retina-Bildschirms: Ein 1080p-Video ist 540 Punkte hoch und pixelgenau scharf. Aus: ein Videopixel pro Punkt wie im QuickTime Player, doppelt so groß.";
 "Vivid" = "Lebendig";
 "VobSub (DVD, picture-based)" = "VobSub (DVD, bildbasiert)";
 "Volume" = "Lautstärke";
@@ -469,6 +478,7 @@
 "When FFWD opens" = "Beim Start von FFWD";
 "When a video opens" = "Beim Öffnen eines Videos";
 "Window" = "Fenster";
+"Window size" = "Fenstergröße";
 "Windows Media" = "Windows Media";
 "Working" = "In Arbeit …";
 "Yes" = "Ja";

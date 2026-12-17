@@ -23,6 +23,8 @@
 "AAC and M4A" = "AACとM4A";
 "AVI and DivX" = "AVIとDivX";
 "About FFWD" = "FFWDについて";
+"Actual Size" = "実際のサイズ";
+"Actual Size uses the screen's own pixels" = "実際のサイズで画面のピクセルを使う";
 "Add Shortcut" = "ショートカットを追加";
 "Add Subtitle File…" = "字幕ファイルを追加…";
 "Added." = "追加しました。";
@@ -108,6 +110,7 @@
 "Done" = "完了";
 "Done. FFWD now opens these." = "完了しました。これらをFFWDで開くようになりました。";
 "Done. The earlier apps are back." = "完了しました。以前のAppに戻しました。";
+"Double Size" = "2倍のサイズ";
 "Downloading…" = "ダウンロード中…";
 "Downloads" = "ダウンロード";
 "Drag on one track to select a part of it, or across both tracks. Click to move the playhead." = "1 つのトラック上をドラッグするとその一部を、両方をまたぐと両方を選択します。クリックで再生ヘッドを移動します。";
@@ -156,6 +159,7 @@
 "HDR video:" = "HDRビデオ:";
 "HDR: Default" = "HDR: デフォルト";
 "HDR: Vivid" = "HDR: ビビッド";
+"Half Size" = "半分のサイズ";
 "Heavy" = "極太";
 "Hebrew" = "ヘブライ語";
 "Help" = "ヘルプ";
@@ -180,7 +184,9 @@
 "Language" = "言語";
 "Language:" = "言語:";
 "Larger Subtitles" = "字幕を大きく";
+"Largest size" = "最大サイズ";
 "Last chapter" = "最後のチャプター";
+"Leave full screen to change the window size" = "ウインドウのサイズを変えるにはフルスクリーンを解除してください";
 "Leave full screen to use Picture in Picture" = "ピクチャインピクチャを使うにはフルスクリーンを解除してください";
 "License:" = "ライセンス:";
 "Look" = "表示";
@@ -368,11 +374,13 @@
 "Show Playlist" = "プレイリストを表示";
 "Show/Hide Subtitles" = "字幕を表示/非表示";
 "Size" = "サイズ";
+"Size %g×" = "サイズ %g×";
 "Size:" = "サイズ：";
 "Skip Back %@" = "%@戻る";
 "Skip Forward %@" = "%@進む";
 "Slower" = "遅く";
 "Smaller Subtitles" = "字幕を小さく";
+"Smallest size" = "最小サイズ";
 "Sound from One App" = "1 つの App の音";
 "Source code:" = "ソースコード:";
 "Source for FFmpeg, LAME and dav1d:" = "FFmpeg、LAME、dav1dのソース:";
@@ -454,6 +462,7 @@
 "Use the TV's volume on AirPlay" = "AirPlayではテレビの音量を使ってください";
 "Video" = "ビデオ";
 "View" = "表示";
+"View › Actual Size shows one video pixel on one pixel of a Retina screen: a 1080p video is 540 points tall and pixel-sharp. Off: one video pixel per point, as QuickTime Player does, twice that size." = "表示 › 実際のサイズ は、ビデオの1ピクセルをRetinaディスプレイの1ピクセルに表示します。1080pのビデオは高さ540ポイントで、くっきり表示されます。オフ：QuickTime Playerと同じく1ポイントに1ピクセルで、その2倍の大きさになります。";
 "Vivid" = "ビビッド";
 "VobSub (DVD, picture-based)" = "VobSub(DVD、画像ベース)";
 "Volume" = "音量";
@@ -469,6 +478,7 @@
 "When FFWD opens" = "FFWD を開いたとき";
 "When a video opens" = "ビデオを開いたとき";
 "Window" = "ウインドウ";
+"Window size" = "ウインドウのサイズ";
 "Windows Media" = "Windows Media";
 "Working" = "処理中…";
 "Yes" = "はい";

@@ -139,7 +139,7 @@ final class GeneralPane: NSObject {
     private let status = NSTextField(labelWithString: "")
     private var buttons: [(group: DefaultApps.Group, label: NSTextField, button: NSButton)] = []
     private var checks: [NSButton] = []                      // one per row: which kinds the two top buttons act on
-    private let makeAll = NSButton(), restoreAll = NSButton(), autoCheck = NSButton(), openPanel = NSButton(), autoplayCheck = NSButton(), resumeCheck = NSButton(), nextCheck = NSButton(), anotherPopup = NSPopUpButton()
+    private let makeAll = NSButton(), restoreAll = NSButton(), autoCheck = NSButton(), openPanel = NSButton(), autoplayCheck = NSButton(), resumeCheck = NSButton(), nextCheck = NSButton(), anotherPopup = NSPopUpButton(), pixelCheck = NSButton()
     private let checkAll = NSButton(), uncheckAll = NSButton()
     private static let uncheckedKey = "defaultAppsUnchecked"  // first extension of each unchecked row; every row starts checked
     private var checkedTypes: [UTType] { zip(buttons, checks).filter { $1.state == .on }.flatMap { $0.0.group.types } }
@@ -240,6 +240,11 @@ final class GeneralPane: NSObject {
             h.constraints.filter { $0.firstAttribute == .width }.forEach { $0.constant = 520 - inset }; h.preferredMaxLayoutWidth = 520 - inset
         }
         let anotherNote = NSStackView(views: [anotherHint]); anotherNote.edgeInsets = NSEdgeInsets(top: 0, left: ceil(anotherLabel.fittingSize.width) + 8, bottom: 0, right: 0)
+        let sizeHeading = NSTextField(labelWithString: L("Window size"))
+        sizeHeading.font = .systemFont(ofSize: 15, weight: .semibold)
+        pixelCheck.setButtonType(.switch); pixelCheck.title = L("Actual Size uses the screen's own pixels")
+        pixelCheck.target = self; pixelCheck.action = #selector(videoPrefsChanged)
+        let pixelHint = note(L("View › Actual Size shows one video pixel on one pixel of a Retina screen: a 1080p video is 540 points tall and pixel-sharp. Off: one video pixel per point, as QuickTime Player does, twice that size."))
         syncVideoPrefs()
 
         let webHeading = NSTextField(labelWithString: L("Web videos"))
@@ -264,15 +269,15 @@ final class GeneralPane: NSObject {
         let upNote = note(upHint.stringValue)
 
         let stack = NSStackView(views: [openHeading, openPanel, openHint, videoHeading, autoplayCheck, playHint, resumeCheck, resumeHint, nextCheck, nextHint, anotherRow, anotherNote,
-                                        webHeading, webCheck, webHint, keepRow, cacheRow, heading, hint, top, typeList, upHeading, autoCheck, upNote])
+                                        sizeHeading, pixelCheck, pixelHint, webHeading, webCheck, webHint, keepRow, cacheRow, heading, hint, top, typeList, upHeading, autoCheck, upNote])
         stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 8
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 24, right: 20)
         // a hint sits 2 pt under its option and 12 pt above the next one; a heading 8 pt above its section; sections 28 pt apart
-        for v in [openPanel, autoplayCheck, resumeCheck, nextCheck, webCheck, autoCheck] { stack.setCustomSpacing(2, after: v) }
+        for v in [openPanel, autoplayCheck, resumeCheck, nextCheck, pixelCheck, webCheck, autoCheck] { stack.setCustomSpacing(2, after: v) }
         stack.setCustomSpacing(4, after: anotherRow)
         for v in [playHint, resumeHint, nextHint, webHint] { stack.setCustomSpacing(12, after: v) }
         stack.setCustomSpacing(12, after: hint); stack.setCustomSpacing(12, after: top)
-        for v in [openHint, anotherNote, cacheRow, typeList] { stack.setCustomSpacing(28, after: v) }
+        for v in [openHint, anotherNote, pixelHint, cacheRow, typeList] { stack.setCustomSpacing(28, after: v) }
         hint.preferredMaxLayoutWidth = 520
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
@@ -353,7 +358,7 @@ final class GeneralPane: NSObject {
         run(g.types, make: !DefaultApps.status(g).allFFWD)
     }
     @objc private func openPanelChanged() { Launch.opensPanel = openPanel.state == .on }
-    private func syncVideoPrefs() { autoplayCheck.state = OpenPrefs.autoplay ? .on : .off; resumeCheck.state = OpenPrefs.resume ? .on : .off; nextCheck.state = OpenPrefs.nextInFolder ? .on : .off; anotherPopup.selectItem(at: OpenAnother.choice.rawValue) }
+    private func syncVideoPrefs() { autoplayCheck.state = OpenPrefs.autoplay ? .on : .off; resumeCheck.state = OpenPrefs.resume ? .on : .off; nextCheck.state = OpenPrefs.nextInFolder ? .on : .off; pixelCheck.state = PlayerSize.actualSizeInScreenPixels ? .on : .off; anotherPopup.selectItem(at: OpenAnother.choice.rawValue) }
     private var webObserver: NSObjectProtocol?
     private let webCheck = NSButton(), keepPopup = NSPopUpButton(), limitPopup = NSPopUpButton(), videosButton = NSPopUpButton(), cacheUse = NSTextField(labelWithString: "")
     private func syncWeb() {
@@ -413,7 +418,7 @@ final class GeneralPane: NSObject {
     }
     @objc private func clearCache() { WebCache.clear() }
     /// Every open player shows the change on its HUD (`PlayerView.hdrModeChanged`).
-    @objc private func videoPrefsChanged() { OpenPrefs.autoplay = autoplayCheck.state == .on; OpenPrefs.resume = resumeCheck.state == .on; OpenPrefs.nextInFolder = nextCheck.state == .on; OpenAnother.choice = OpenAnother(rawValue: anotherPopup.indexOfSelectedItem) ?? .newWindow }
+    @objc private func videoPrefsChanged() { OpenPrefs.autoplay = autoplayCheck.state == .on; OpenPrefs.resume = resumeCheck.state == .on; OpenPrefs.nextInFolder = nextCheck.state == .on; PlayerSize.actualSizeInScreenPixels = pixelCheck.state == .on; OpenAnother.choice = OpenAnother(rawValue: anotherPopup.indexOfSelectedItem) ?? .newWindow }
     func setVideoPrefsForTest(autoplay: Bool, resume: Bool) { autoplayCheck.state = autoplay ? .on : .off; resumeCheck.state = resume ? .on : .off; videoPrefsChanged() }
     @objc private func autoChanged() { let on = autoCheck.state == .on; MainActor.assumeIsolated { Updater.automatic = on } }
     @objc private func makeAllDefault() { run(checkedTypes, make: true) }

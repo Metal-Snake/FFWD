@@ -25,6 +25,7 @@ enum ShortcutAction: String, CaseIterable, Codable {
     case toggleSeekWave
     case showLibrary
     case rotateRight, rotateLeft
+    case windowSize
 
     var title: String {
         switch self {
@@ -97,11 +98,12 @@ enum ShortcutAction: String, CaseIterable, Codable {
         case .zoomIn: return "Bigger (window, then zoom)"
         case .zoomOut: return "Smaller (zoom, then window)"
         case .zoomReset: return "Whole picture"
+        case .windowSize: return "Window size (1× = the video's own pixels)"
         }
     }
 
     /// Whether the value column means something for this action (greyed out otherwise).
-    var takesValue: Bool { [.slower, .faster, .rewind, .advance, .preferredSpeed, .setSpeed, .audioDelayEarlier, .audioDelayLater, .subtitleDelayEarlier, .subtitleDelayLater, .setAspect].contains(self) }
+    var takesValue: Bool { [.slower, .faster, .rewind, .advance, .preferredSpeed, .setSpeed, .audioDelayEarlier, .audioDelayLater, .subtitleDelayEarlier, .subtitleDelayLater, .setAspect, .windowSize].contains(self) }
 
     /// Value shown for actions that don't take one, and the starting value for those that do.
     var defaultValue: Double {
@@ -109,7 +111,7 @@ enum ShortcutAction: String, CaseIterable, Codable {
         case .slower: return 0.1
         case .faster: return 0.2
         case .rewind, .advance: return 10
-        case .resetSpeed, .setSpeed: return 1
+        case .resetSpeed, .setSpeed, .windowSize: return 1
         case .setAspect: return 16.0 / 9
         case .preferredSpeed: return 2
         case .audioDelayEarlier, .audioDelayLater, .subtitleDelayEarlier, .subtitleDelayLater: return 0.1
@@ -120,7 +122,7 @@ enum ShortcutAction: String, CaseIterable, Codable {
     var unit: String {
         switch self {
         case .rewind, .advance, .audioDelayEarlier, .audioDelayLater, .subtitleDelayEarlier, .subtitleDelayLater: return "s"
-        case .slower, .faster, .preferredSpeed, .resetSpeed, .setSpeed: return "×"
+        case .slower, .faster, .preferredSpeed, .resetSpeed, .setSpeed, .windowSize: return "×"
         case .setAspect: return ":1"
         default: return ""
         }
@@ -159,6 +161,8 @@ enum ShortcutAction: String, CaseIterable, Codable {
     var addedInRotate: Bool { self == .rotateRight || self == .rotateLeft }
     /// File › Search Online Subtitles… again (the migration to version 18 adds it; 0.4.10 to 0.5.5 dropped its rows).
     var addedInOnlineSubs: Bool { self == .searchSubtitles }
+    /// View › Half Size, Actual Size and Double Size (the migration to version 19 adds them).
+    var addedInWindowSize: Bool { self == .windowSize }
 
     /// The commands of the audio recorder window.
     var isRecorder: Bool { self == .trimRecording || self == .splitRecording }
@@ -259,6 +263,7 @@ final class Shortcuts {
             row(.checkForUpdates, ""),                 // no default key: the row only puts the command in the table, where a key can be added
             row(.showLibrary, "l", cmd),
             row(.rotateRight, "r", cmd | shift), row(.rotateLeft, "l", cmd | shift),       // QuickTime Player's keys
+            row(.windowSize, "", 0, 0.5), row(.windowSize, "1", cmd, 1), row(.windowSize, "2", cmd, 2),   // ⌘1 is Actual Size in QuickTime Player too
         ]
     }()
 
@@ -281,7 +286,7 @@ final class Shortcuts {
     /// The keys the table had of its own before 0.2.10 (plus C and ?, new then). Every other default key was built
     /// into the player until the table took them over.
     /// The table version the last migration step brings a saved table to; a fresh table starts there.
-    private static let currentVersion = 18
+    private static let currentVersion = 19
 
     private static let tableOnlyKeys: Set<String> = ["v", "a", "s", "z", "x", "d", "r", "c", "?"]
 
@@ -360,6 +365,8 @@ final class Shortcuts {
             step(17) { merged in Shortcuts.addNewCommands(to: &merged) { $0.addedInRotate } }
             // Version 18 (owner 2026-12-15): Search Online Subtitles… back, on ⇧⌘D where that is free, else with no key
             step(18) { merged in Shortcuts.addNewCommands(to: &merged) { $0.addedInOnlineSubs } }
+            // Version 19: Half Size (no key), Actual Size on ⌘1 and Double Size on ⌘2, each added once where its key is free
+            step(19) { merged in Shortcuts.addNewCommands(to: &merged) { $0.addedInWindowSize } }
         } else {
             items = Shortcuts.defaults
             ud.set(Self.currentVersion, forKey: "shortcutsVersion")
@@ -474,6 +481,13 @@ final class Shortcuts {
         case .showLibrary: return L("Library")
         case .rotateRight: return L("Rotate Clockwise")
         case .rotateLeft: return L("Rotate Counterclockwise")
+        case .windowSize:
+            switch v {
+            case 0.5: return L("Half Size")
+            case 1: return L("Actual Size")
+            case 2: return L("Double Size")
+            default: return String(format: L("Size %g×"), v)
+            }
         }
     }
 

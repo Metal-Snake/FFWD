@@ -47,6 +47,7 @@ Bench/subsontest/subsontest
 Bench/promo/
 Bench/hovertest/
 Bench/vividtest/vividtest
+Bench/windowsizetest/windowsizetest
 # local notes for coding agents: kept on the owner's Mac, never published
 CLAUDE.md
 ROADMAP.md

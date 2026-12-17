@@ -332,4 +332,23 @@ MORE = {
 "Language:": ["Sprache:","Langue :","Idioma:","Lingua:","Idioma:","言語:","언어:","语言："],
 "Online subtitles aren't available in this copy of FFWD.": ["Online-Untertitel sind in dieser FFWD-Kopie nicht verfügbar.","Les sous-titres en ligne ne sont pas disponibles dans cette copie de FFWD.","Los subtítulos en línea no están disponibles en esta copia de FFWD.","I sottotitoli online non sono disponibili in questa copia di FFWD.","Legendas online não estão disponíveis nesta cópia do FFWD.","このFFWDではオンライン字幕を使えません。","이 FFWD에서는 온라인 자막을 사용할 수 없습니다.","此 FFWD 副本不提供在线字幕。"],
 "Online subtitles: %@": ["Online-Untertitel: %@","Sous-titres en ligne : %@","Subtítulos en línea: %@","Sottotitoli online: %@","Legendas online: %@","オンライン字幕: %@","온라인 자막: %@","在线字幕：%@"],
+# View › Half Size, Actual Size and Double Size
+"Half Size": ["Halbe Größe","Demi-taille","Mitad del tamaño","Metà dimensione","Metade do Tamanho","半分のサイズ","절반 크기","一半大小"],
+"Actual Size": ["Originalgröße","Taille réelle","Tamaño real","Dimensioni reali","Tamanho Real","実際のサイズ","실제 크기","实际大小"],
+"Double Size": ["Doppelte Größe","Taille double","Tamaño doble","Dimensione doppia","Tamanho Duplo","2倍のサイズ","두 배 크기","两倍大小"],
+"Size %g×": ["Größe %g×","Taille %g×","Tamaño %g×","Dimensione %g×","Tamanho %g×","サイズ %g×","크기 %g×","大小 %g×"],
+"Leave full screen to change the window size": ["Verlasse den Vollbildmodus, um die Fenstergröße zu ändern","Quittez le plein écran pour changer la taille de la fenêtre","Sal de pantalla completa para cambiar el tamaño de la ventana","Esci dal tutto schermo per cambiare le dimensioni della finestra","Saia da tela cheia para mudar o tamanho da janela","ウインドウのサイズを変えるにはフルスクリーンを解除してください","창 크기를 바꾸려면 전체 화면을 종료하세요","退出全屏幕以更改窗口大小"],
+"Largest size": ["Maximale Größe","Taille maximale","Tamaño máximo","Dimensione massima","Tamanho máximo","最大サイズ","최대 크기","最大尺寸"],
+"Smallest size": ["Minimale Größe","Taille minimale","Tamaño mínimo","Dimensione minima","Tamanho mínimo","最小サイズ","최소 크기","最小尺寸"],
+"Window size": ["Fenstergröße","Taille de la fenêtre","Tamaño de la ventana","Dimensioni della finestra","Tamanho da janela","ウインドウのサイズ","창 크기","窗口大小"],
+"Actual Size uses the screen's own pixels": ["Originalgröße nutzt die Pixel des Bildschirms","La taille réelle utilise les pixels de l’écran","El tamaño real usa los píxeles de la pantalla","Le dimensioni reali usano i pixel dello schermo","O Tamanho Real usa os pixels da tela","実際のサイズで画面のピクセルを使う","실제 크기에 화면 픽셀 사용","实际大小使用屏幕像素"],
+"View › Actual Size shows one video pixel on one pixel of a Retina screen: a 1080p video is 540 points tall and pixel-sharp. Off: one video pixel per point, as QuickTime Player does, twice that size.": [
+ "Darstellung › Originalgröße zeigt ein Videopixel auf einem Pixel eines Retina-Bildschirms: Ein 1080p-Video ist 540 Punkte hoch und pixelgenau scharf. Aus: ein Videopixel pro Punkt wie im QuickTime Player, doppelt so groß.",
+ "Présentation › Taille réelle affiche un pixel de la vidéo sur un pixel d’un écran Retina : une vidéo 1080p fait 540 points de haut, nette au pixel près. Désactivé : un pixel de la vidéo par point, comme QuickTime Player, deux fois plus grand.",
+ "Visualización › Tamaño real muestra un píxel del vídeo en un píxel de una pantalla Retina: un vídeo 1080p mide 540 puntos de alto y se ve nítido. Desactivado: un píxel del vídeo por punto, como QuickTime Player, el doble de grande.",
+ "Vista › Dimensioni reali mostra un pixel del video su un pixel di uno schermo Retina: un video 1080p è alto 540 punti e nitido al pixel. Disattivato: un pixel del video per punto, come QuickTime Player, il doppio più grande.",
+ "Visualizar › Tamanho Real mostra um pixel do vídeo em um pixel de uma tela Retina: um vídeo 1080p tem 540 pontos de altura e fica nítido. Desativado: um pixel do vídeo por ponto, como no QuickTime Player, com o dobro do tamanho.",
+ "表示 › 実際のサイズ は、ビデオの1ピクセルをRetinaディスプレイの1ピクセルに表示します。1080pのビデオは高さ540ポイントで、くっきり表示されます。オフ：QuickTime Playerと同じく1ポイントに1ピクセルで、その2倍の大きさになります。",
+ "보기 › 실제 크기는 비디오 1픽셀을 Retina 화면의 1픽셀에 표시합니다. 1080p 비디오는 높이 540포인트로 선명하게 보입니다. 끄면: QuickTime Player처럼 1포인트에 1픽셀로, 두 배 크기가 됩니다.",
+ "显示 › 实际大小 将视频的一个像素显示在 Retina 屏幕的一个像素上：1080p 视频高 540 点，清晰锐利。关闭：像 QuickTime Player 一样每点一个像素，大小为两倍。"],
 }

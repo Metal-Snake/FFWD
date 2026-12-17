@@ -23,6 +23,8 @@
 "AAC and M4A" = "AAC 和 M4A";
 "AVI and DivX" = "AVI 和 DivX";
 "About FFWD" = "关于 FFWD";
+"Actual Size" = "实际大小";
+"Actual Size uses the screen's own pixels" = "实际大小使用屏幕像素";
 "Add Shortcut" = "添加快捷键";
 "Add Subtitle File…" = "添加字幕文件…";
 "Added." = "已添加。";
@@ -108,6 +110,7 @@
 "Done" = "完成";
 "Done. FFWD now opens these." = "完成。FFWD 现在会打开这些文件。";
 "Done. The earlier apps are back." = "完成。之前的 App 已恢复。";
+"Double Size" = "两倍大小";
 "Downloading…" = "正在下载…";
 "Downloads" = "下载";
 "Drag on one track to select a part of it, or across both tracks. Click to move the playhead." = "在一条轨道上拖移可选中其中一段，拖过两条轨道可同时选中。点按可移动播放头。";
@@ -156,6 +159,7 @@
 "HDR video:" = "HDR 视频：";
 "HDR: Default" = "HDR：默认";
 "HDR: Vivid" = "HDR：鲜艳";
+"Half Size" = "一半大小";
 "Heavy" = "特粗";
 "Hebrew" = "希伯来语";
 "Help" = "帮助";
@@ -180,7 +184,9 @@
 "Language" = "语言";
 "Language:" = "语言：";
 "Larger Subtitles" = "放大字幕";
+"Largest size" = "最大尺寸";
 "Last chapter" = "最后一章";
+"Leave full screen to change the window size" = "退出全屏幕以更改窗口大小";
 "Leave full screen to use Picture in Picture" = "退出全屏幕以使用画中画";
 "License:" = "许可证：";
 "Look" = "外观";
@@ -368,11 +374,13 @@
 "Show Playlist" = "显示播放列表";
 "Show/Hide Subtitles" = "显示/隐藏字幕";
 "Size" = "大小";
+"Size %g×" = "大小 %g×";
 "Size:" = "大小：";
 "Skip Back %@" = "后退 %@";
 "Skip Forward %@" = "前进 %@";
 "Slower" = "更慢";
 "Smaller Subtitles" = "缩小字幕";
+"Smallest size" = "最小尺寸";
 "Sound from One App" = "单个 App 的声音";
 "Source code:" = "源代码：";
 "Source for FFmpeg, LAME and dav1d:" = "FFmpeg、LAME 和 dav1d 的源代码：";
@@ -454,6 +462,7 @@
 "Use the TV's volume on AirPlay" = "使用 AirPlay 时请用电视的音量";
 "Video" = "视频";
 "View" = "显示";
+"View › Actual Size shows one video pixel on one pixel of a Retina screen: a 1080p video is 540 points tall and pixel-sharp. Off: one video pixel per point, as QuickTime Player does, twice that size." = "显示 › 实际大小 将视频的一个像素显示在 Retina 屏幕的一个像素上：1080p 视频高 540 点，清晰锐利。关闭：像 QuickTime Player 一样每点一个像素，大小为两倍。";
 "Vivid" = "鲜艳";
 "VobSub (DVD, picture-based)" = "VobSub（DVD，基于图像）";
 "Volume" = "音量";
@@ -469,6 +478,7 @@
 "When FFWD opens" = "打开 FFWD 时";
 "When a video opens" = "打开视频时";
 "Window" = "窗口";
+"Window size" = "窗口大小";
 "Windows Media" = "Windows Media";
 "Working" = "正在处理…";
 "Yes" = "是";

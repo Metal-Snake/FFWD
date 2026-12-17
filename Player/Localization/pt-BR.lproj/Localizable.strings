@@ -23,6 +23,8 @@
 "AAC and M4A" = "AAC e M4A";
 "AVI and DivX" = "AVI e DivX";
 "About FFWD" = "Sobre o FFWD";
+"Actual Size" = "Tamanho Real";
+"Actual Size uses the screen's own pixels" = "O Tamanho Real usa os pixels da tela";
 "Add Shortcut" = "Adicionar Atalho";
 "Add Subtitle File…" = "Adicionar Arquivo de Legendas…";
 "Added." = "Adicionada.";
@@ -108,6 +110,7 @@
 "Done" = "Concluído";
 "Done. FFWD now opens these." = "Pronto. O FFWD agora abre estes arquivos.";
 "Done. The earlier apps are back." = "Pronto. Os apps anteriores foram restaurados.";
+"Double Size" = "Tamanho Duplo";
 "Downloading…" = "Baixando…";
 "Downloads" = "Downloads";
 "Drag on one track to select a part of it, or across both tracks. Click to move the playhead." = "Arraste sobre uma faixa para selecionar uma parte dela, ou sobre as duas. Clique para mover o cursor de reprodução.";
@@ -156,6 +159,7 @@
 "HDR video:" = "Vídeo HDR:";
 "HDR: Default" = "HDR: padrão";
 "HDR: Vivid" = "HDR: vívido";
+"Half Size" = "Metade do Tamanho";
 "Heavy" = "Muito grosso";
 "Hebrew" = "Hebraico";
 "Help" = "Ajuda";
@@ -180,7 +184,9 @@
 "Language" = "Idioma";
 "Language:" = "Idioma:";
 "Larger Subtitles" = "Legendas maiores";
+"Largest size" = "Tamanho máximo";
 "Last chapter" = "Último capítulo";
+"Leave full screen to change the window size" = "Saia da tela cheia para mudar o tamanho da janela";
 "Leave full screen to use Picture in Picture" = "Saia da tela cheia para usar o Picture in Picture";
 "License:" = "Licença:";
 "Look" = "Aparência";
@@ -368,11 +374,13 @@
 "Show Playlist" = "Mostrar Playlist";
 "Show/Hide Subtitles" = "Mostrar/ocultar Legendas";
 "Size" = "Tamanho";
+"Size %g×" = "Tamanho %g×";
 "Size:" = "Tamanho:";
 "Skip Back %@" = "Retroceder %@";
 "Skip Forward %@" = "Avançar %@";
 "Slower" = "Mais Lento";
 "Smaller Subtitles" = "Legendas menores";
+"Smallest size" = "Tamanho mínimo";
 "Sound from One App" = "Som de um Só App";
 "Source code:" = "Código-fonte:";
 "Source for FFmpeg, LAME and dav1d:" = "Código-fonte do FFmpeg, LAME e dav1d:";
@@ -454,6 +462,7 @@
 "Use the TV's volume on AirPlay" = "Use o volume da TV no AirPlay";
 "Video" = "Vídeo";
 "View" = "Visualizar";
+"View › Actual Size shows one video pixel on one pixel of a Retina screen: a 1080p video is 540 points tall and pixel-sharp. Off: one video pixel per point, as QuickTime Player does, twice that size." = "Visualizar › Tamanho Real mostra um pixel do vídeo em um pixel de uma tela Retina: um vídeo 1080p tem 540 pontos de altura e fica nítido. Desativado: um pixel do vídeo por ponto, como no QuickTime Player, com o dobro do tamanho.";
 "Vivid" = "Vívido";
 "VobSub (DVD, picture-based)" = "VobSub (DVD, baseado em imagem)";
 "Volume" = "Volume";
@@ -469,6 +478,7 @@
 "When FFWD opens" = "Ao abrir o FFWD";
 "When a video opens" = "Ao abrir um vídeo";
 "Window" = "Janela";
+"Window size" = "Tamanho da janela";
 "Windows Media" = "Windows Media";
 "Working" = "Trabalhando…";
 "Yes" = "Sim";

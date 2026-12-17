@@ -125,7 +125,9 @@ enum MainMenu {
         // View
         let view = submenu(main, L("View"))
         group(view, [
-            { add(view, rows(.toggleFullScreen, .zoomIn, .zoomOut, .zoomReset, .videoFit))
+            { add(view, rows(.toggleFullScreen, .zoomIn, .zoomOut, .zoomReset))
+              add(view, rows(.windowSize) { $0.row.value < $1.row.value })     // Half, Actual and Double Size, smallest first
+              add(view, rows(.videoFit))
               dynamic(view, "Picture")                              // Default, Vivid and the presets, ticked; Next Picture Mode is the table's row
               add(view, rows(.toggleHDRMode))
               let aspectItem = NSMenuItem(title: L("Aspect Ratio"), action: nil, keyEquivalent: "")

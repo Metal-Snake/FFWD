@@ -23,6 +23,8 @@
 "AAC and M4A" = "AAC 및 M4A";
 "AVI and DivX" = "AVI 및 DivX";
 "About FFWD" = "FFWD 정보";
+"Actual Size" = "실제 크기";
+"Actual Size uses the screen's own pixels" = "실제 크기에 화면 픽셀 사용";
 "Add Shortcut" = "단축키 추가";
 "Add Subtitle File…" = "자막 파일 추가…";
 "Added." = "추가했습니다.";
@@ -108,6 +110,7 @@
 "Done" = "완료";
 "Done. FFWD now opens these." = "완료되었습니다. 이제 FFWD으로 이 파일들을 엽니다.";
 "Done. The earlier apps are back." = "완료되었습니다. 이전 앱이 복원되었습니다.";
+"Double Size" = "두 배 크기";
 "Downloading…" = "다운로드 중…";
 "Downloads" = "다운로드";
 "Drag on one track to select a part of it, or across both tracks. Click to move the playhead." = "한 트랙 위에서 드래그하면 그 일부를, 두 트랙에 걸쳐 드래그하면 둘 다 선택합니다. 클릭하면 재생헤드가 이동합니다.";
@@ -156,6 +159,7 @@
 "HDR video:" = "HDR 비디오:";
 "HDR: Default" = "HDR: 기본값";
 "HDR: Vivid" = "HDR: 선명하게";
+"Half Size" = "절반 크기";
 "Heavy" = "아주 굵게";
 "Hebrew" = "히브리어";
 "Help" = "도움말";
@@ -180,7 +184,9 @@
 "Language" = "언어";
 "Language:" = "언어:";
 "Larger Subtitles" = "자막 크게";
+"Largest size" = "최대 크기";
 "Last chapter" = "마지막 챕터";
+"Leave full screen to change the window size" = "창 크기를 바꾸려면 전체 화면을 종료하세요";
 "Leave full screen to use Picture in Picture" = "화면 속 화면을 사용하려면 전체 화면을 종료하세요";
 "License:" = "라이선스:";
 "Look" = "모양";
@@ -368,11 +374,13 @@
 "Show Playlist" = "재생 목록 보기";
 "Show/Hide Subtitles" = "자막 보기/가리기";
 "Size" = "크기";
+"Size %g×" = "크기 %g×";
 "Size:" = "크기:";
 "Skip Back %@" = "%@ 뒤로";
 "Skip Forward %@" = "%@ 앞으로";
 "Slower" = "더 느리게";
 "Smaller Subtitles" = "자막 작게";
+"Smallest size" = "최소 크기";
 "Sound from One App" = "한 앱의 소리";
 "Source code:" = "소스 코드:";
 "Source for FFmpeg, LAME and dav1d:" = "FFmpeg, LAME, dav1d 소스:";
@@ -454,6 +462,7 @@
 "Use the TV's volume on AirPlay" = "AirPlay에서는 TV 음량을 사용하세요";
 "Video" = "비디오";
 "View" = "보기";
+"View › Actual Size shows one video pixel on one pixel of a Retina screen: a 1080p video is 540 points tall and pixel-sharp. Off: one video pixel per point, as QuickTime Player does, twice that size." = "보기 › 실제 크기는 비디오 1픽셀을 Retina 화면의 1픽셀에 표시합니다. 1080p 비디오는 높이 540포인트로 선명하게 보입니다. 끄면: QuickTime Player처럼 1포인트에 1픽셀로, 두 배 크기가 됩니다.";
 "Vivid" = "선명하게";
 "VobSub (DVD, picture-based)" = "VobSub (DVD, 이미지 기반)";
 "Volume" = "음량";
@@ -469,6 +478,7 @@
 "When FFWD opens" = "FFWD을 열 때";
 "When a video opens" = "동영상을 열 때";
 "Window" = "윈도우";
+"Window size" = "창 크기";
 "Windows Media" = "Windows Media";
 "Working" = "작업 중…";
 "Yes" = "예";
