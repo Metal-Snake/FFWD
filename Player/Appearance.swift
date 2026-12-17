@@ -35,17 +35,27 @@ final class AppearancePane: NSObject {
 
     override init() {
         func heading(_ t: String) -> NSTextField { let h = NSTextField(labelWithString: t); h.font = .systemFont(ofSize: 15, weight: .semibold); return h }
-        func hint(_ t: String) -> NSTextField {
+        // one label column for the whole page (labels end at 84 pt), and each hint right under the control it explains, in the control column
+        let labelW: CGFloat = 84, inset = labelW + 8
+        func hint(_ t: String) -> NSView {
             let h = NSTextField(wrappingLabelWithString: t); h.font = .systemFont(ofSize: 11); h.textColor = .secondaryLabelColor
-            h.preferredMaxLayoutWidth = 520; h.widthAnchor.constraint(equalToConstant: 520).isActive = true; return h
+            h.preferredMaxLayoutWidth = 520 - inset; h.widthAnchor.constraint(equalToConstant: 520 - inset).isActive = true
+            let box = NSStackView(views: [h]); box.edgeInsets = NSEdgeInsets(top: 0, left: inset, bottom: 0, right: 0); return box
+        }
+        func form(_ rows: [[NSView]]) -> NSGridView {
+            let g = NSGridView(views: rows); g.rowSpacing = 8; g.columnSpacing = 8
+            g.column(at: 0).xPlacement = .trailing; g.column(at: 0).width = labelW
+            for r in 0..<g.numberOfRows { g.row(at: r).yPlacement = .center }
+            return g
         }
         popup.addItems(withTitles: [L("Standard"), L("FFWD")])
-        let row = NSStackView(views: [NSTextField(labelWithString: L("Controls:")), popup]); row.spacing = 8
+        let row = form([[NSTextField(labelWithString: L("Controls:")), popup]])
         let styleHint = hint(L("Standard: white controls. FFWD: the speed and the played part of the seek bar in FFWD’s coral, like the browser extension."))
 
         for b in [rename, remove, reset] { b.bezelStyle = .rounded }
         rename.title = L("Rename…"); remove.title = L("Delete"); reset.title = L("Reset Sliders")
-        let modeRow = NSStackView(views: [NSTextField(labelWithString: L("Mode:")), mode, rename, remove]); modeRow.spacing = 8
+        let modeControls = NSStackView(views: [mode, rename, remove]); modeControls.spacing = 8
+        let modeRow = form([[NSTextField(labelWithString: L("Mode:")), modeControls]])
         base.addItems(withTitles: [L("As macOS shows it (Default)"), L("Mapped by FFWD (Vivid)")])
         baseLabel.stringValue = L("HDR video:")
         let grid = NSGridView()
@@ -56,21 +66,23 @@ final class AppearancePane: NSObject {
             sl.isContinuous = true; sl.tag = n; sl.widthAnchor.constraint(equalToConstant: 300).isActive = true
             sl.numberOfTickMarks = 3; sl.allowsTickMarkValuesOnly = false                 // the middle mark is "untouched"
             let fig = NSTextField(labelWithString: "0"); fig.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular); fig.alignment = .right
-            fig.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            fig.widthAnchor.constraint(equalToConstant: 36).isActive = true
             let label = NSTextField(labelWithString: L(r.0))
             sl.setAccessibilityLabel(L(r.0).replacingOccurrences(of: ":", with: ""))
             sliders.append(sl); figures.append(fig)
             grid.addRow(with: [label, sl, fig])
         }
         grid.addRow(with: [NSGridCell.emptyContentView, reset])
-        grid.column(at: 0).xPlacement = .trailing
+        grid.column(at: 0).xPlacement = .trailing; grid.column(at: 0).width = labelW
         for r in 0..<grid.numberOfRows { grid.row(at: r).yPlacement = .center }
-        let modeHint = hint(L("Default: macOS shows HDR video with your screen's extra brightness. Vivid: FFWD maps HDR itself for brighter mid-tones and fuller colour, and shows standard video with deeper shadows and richer colour. On standard video Vivid is the same as Gamma −8 with Saturation +3, which the sliders show while Vivid is chosen. Moving one there makes a preset that starts from those figures and leaves Vivid as it is."))
-        let pictureHint = hint(L("Move a slider and the playing video changes with it. Moving one in Default or Vivid makes a new preset. View › Picture lists them, and Next Picture Mode steps through Default, Vivid and each preset. Web videos, AirPlay and a few files macOS plays itself (rotated ones, ones with built-in captions) stay unadjusted, and so do screenshots."))
+        let modeHint = hint(L("Default: macOS shows HDR video with your screen's extra brightness. Vivid: FFWD maps HDR itself for brighter mid-tones and fuller colour, and gives standard video deeper shadows and richer colour."))
+        let pictureHint = hint(L("Move a slider and the playing video changes with it. In Default or Vivid that makes a new preset; one made in Vivid starts from Vivid's own figures (Gamma −8 and Saturation +3 on standard video), and Vivid stays as it is. View › Picture lists the presets, and Next Picture Mode steps through them. Web videos, AirPlay, rotated files, files with built-in captions and screenshots stay unadjusted."))
         let stack = NSStackView(views: [heading(L("Player")), row, styleHint, heading(L("Picture")), modeRow, modeHint, grid, pictureHint])
         stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 8
-        stack.setCustomSpacing(24, after: styleHint); stack.setCustomSpacing(12, after: modeHint); stack.setCustomSpacing(12, after: grid)
-        stack.edgeInsets = NSEdgeInsets(top: 20, left: 24, bottom: 20, right: 24)
+        // a hint 4 pt under its control and 12 pt above the next; sections 28 pt apart; page edges as on every other page
+        for v in [row, modeRow, grid] { stack.setCustomSpacing(4, after: v) }
+        stack.setCustomSpacing(28, after: styleHint); stack.setCustomSpacing(12, after: modeHint)
+        stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
         view = stack
         super.init()
         popup.target = self; popup.action = #selector(changed)

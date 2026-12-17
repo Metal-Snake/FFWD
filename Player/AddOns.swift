@@ -37,7 +37,7 @@ final class AddOnsPane: NSViewController {
                  run: { $0.installAlfred() }),
         ]
         let stack = NSStackView(); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 0
-        stack.edgeInsets = NSEdgeInsets(top: 20, left: 24, bottom: 20, right: 24)
+        stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)   // the same page edges as every other page
         let title = NSTextField(labelWithString: L("Add-ons")); title.font = .systemFont(ofSize: 15, weight: .semibold)
         let sub = NSTextField(wrappingLabelWithString: L("Extras that bring videos and recordings to FFWD from other apps."))
         sub.textColor = .secondaryLabelColor; sub.font = .systemFont(ofSize: 12)

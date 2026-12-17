@@ -75,12 +75,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let u = urls.first { open(u) }
             return
         }
+        // side by side (Settings › General): several files chosen at once open a window each, all playing, to compare
+        if OpenAnother.choice == .together, urls.count > 1, !urls.contains(where: isFolder) {
+            let each = urls.filter { !Playlist.expand([$0]).isEmpty }
+            if each.count > 1 { openSideBySide(each); return }
+        }
         let items = Playlist.expand(urls)
         guard !items.isEmpty else { return }
         openedAny = true
         urls.forEach { NSDocumentController.shared.noteNewRecentDocumentURL($0) }
         if fillBlank(items) { return }
+        if openBeside(items) { return }
         present(PlayerWindowController(urls: items))
+    }
+
+    /// Settings › General › "Opening another video" (owner, 2026-12-17, a user's request: two videos played at once).
+    /// With a video already open: replace it, add to its playlist (both in the front player), or a new window with
+    /// every playing video paused first (the default). True: handled here.
+    private func openBeside(_ items: [URL]) -> Bool {
+        let players = windows.filter { !$0.isEmpty }
+        guard !players.isEmpty else { return false }
+        let front = (NSApp.mainWindow?.windowController as? PlayerWindowController).flatMap { w in players.contains { $0 === w } ? w : nil } ?? players.last!
+        switch OpenAnother.choice {
+        case .newWindow: players.forEach { $0.view.pauseForAnother() }; return false
+        case .replace: front.show(items)
+        case .playlist: front.append(items)
+        case .together: return false                      // a new window; the others play on
+        }
+        front.window?.makeKeyAndOrderFront(nil)
+        return true
+    }
+
+    /// Several videos at once, a window each, tiled across the screen (in rows past four) and all playing.
+    private func openSideBySide(_ urls: [URL]) {
+        openedAny = true
+        urls.forEach { NSDocumentController.shared.noteNewRecentDocumentURL($0) }
+        let vis = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        let cols = urls.count <= 4 ? urls.count : Int(Double(urls.count).squareRoot().rounded(.up))
+        let rows = (urls.count + cols - 1) / cols
+        let w = (vis.width / CGFloat(cols)).rounded(.down), cellH = (vis.height / CGFloat(rows)).rounded(.down)
+        for (i, u) in urls.enumerated() {
+            let wc = PlayerWindowController(urls: [u], playing: true)
+            let (c, r) = (i % cols, i / cols), h = min(cellH, (w * 9 / 16).rounded())
+            wc.window?.setFrame(NSRect(x: vis.minX + CGFloat(c) * w, y: vis.maxY - CGFloat(r) * cellH - (cellH + h) / 2, width: w, height: h), display: false)
+            present(wc)
+        }
+    }
+
+    /// A playlist row dragged out of its window: that video in a new window where it was let go, from where it was if it was up.
+    private func tornOff(_ u: URL, _ st: (at: Double, playing: Bool)?, at p: NSPoint) {
+        let wc = st.map { PlayerWindowController(urls: [u], at: $0.at, playing: $0.playing) } ?? PlayerWindowController(url: u)
+        if let win = wc.window {
+            var f = win.frame
+            f.origin = NSPoint(x: p.x - f.width / 2, y: p.y - f.height + 14)       // the pointer near the top middle, as if dragged by the title bar
+            if let vis = (NSScreen.screens.first { $0.frame.contains(p) } ?? NSScreen.main)?.visibleFrame {
+                f.origin.x = max(vis.minX, min(f.origin.x, vis.maxX - f.width)); f.origin.y = max(vis.minY, min(f.origin.y, vis.maxY - f.height))
+            }
+            win.setFrame(f, display: false)
+        }
+        present(wc)
     }
 
     /// Undo of a close: the window again, where it was, with what it had.
@@ -108,6 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             windows.removeAll { $0 === wc }
         }
         wc.onOpen = { [weak self] in self?.openDocument(nil) }
+        wc.onTearOff = { [weak self] u, st, p in self?.tornOff(u, st, at: p) }
         if !wc.isEmpty {                                  // Undo closes it again (nothing is recorded while Undo itself reopens one)
             VideoHistory.shared.record(wc.ref, L("Open Video"), before: nil,
                                        after: VideoHistory.Snap(items: wc.items, current: wc.current, at: 0, playing: OpenPrefs.autoplay))
@@ -207,6 +261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         if fillBlank([url]) { return }
+        if openBeside([url]) { return }
         present(PlayerWindowController(url: url))
     }
 
@@ -283,6 +338,8 @@ final class VideoHistory {
 
 final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     var onClose: (() -> Void)?
+    /// A playlist row dragged out of the window: the video, where it was if it was the one up, and the screen point it was let go at.
+    var onTearOff: ((URL, (at: Double, playing: Bool)?, NSPoint) -> Void)?
     /// Asked when the last video of the window ends; true: handled (the Library, on Play All, plays its next file).
     var onLastFinished: (() -> Bool)?
     /// The player for the current video; a new one per video, so nothing carries over by accident.
@@ -360,6 +417,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         host.onDrop = { [weak self] urls in self?.handleDrop(urls) }
         host.hasVideo = { [weak self] in self?.isEmpty == false }
         list.onPick = { [weak self] i in self?.undoable(L("Change Video")) { self?.play(i) } }
+        list.onTearOff = { [weak self] i, p in self?.tearOff(i, at: p) }
         list.set(items, current: current)
         list.isHidden = items.count < 2
         install(view)
@@ -557,6 +615,22 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         play(0, autoplay: true, opening: true)
     }
 
+    /// Videos added to the end of this window's playlist; what plays now goes on playing (Settings › General, Add to playlist).
+    func append(_ found: [URL]) {
+        let key: (URL) -> String = { $0.isFileURL ? $0.standardizedFileURL.path : $0.absoluteString }
+        let have = Set(items.map(key))
+        let new = found.filter { !have.contains(key($0)) }
+        guard !new.isEmpty else { view.badge(L("Already in the playlist")); return }
+        undoable(L("Add to Playlist")) {
+            items += new
+            list.set(items, current: current)
+            list.isHidden = inPiP ? true : (items.count < 2 ? true : list.isHidden && items.count - new.count > 1)
+            host.needsLayout = true
+            updateMenuKeys()
+        }
+        view.badge(new.count == 1 ? L("Added to the playlist") : String(format: L("Added %d videos to the playlist"), new.count))
+    }
+
     /// Picture in Picture: this same window, small in the bottom right corner and above every app and Space, so the player keeps all
     /// its gestures, keys and controls. ✕ and the touch button appear on hover (`PiPChrome`); a double-click or ⌥P goes back.
     func togglePiP() {
@@ -619,7 +693,25 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         return false
     }
 
-    private func dropCurrent() {
+    /// A playlist row dragged out of the window (owner, 2026-12-17): it leaves this list and plays in a window of its own.
+    /// The one up carries its place and play state over; this window then shows the next, paused, so the two don't sound at once.
+    func tearOff(_ i: Int, at p: NSPoint) {
+        guard items.count > 1, items.indices.contains(i), !(window.map { $0.frame.contains(p) } ?? false) else { return }
+        let u = items[i]
+        let st: (at: Double, playing: Bool)? = i == current ? { let r = view.reopenState; return (r.at, r.playing) }() : nil
+        undoable(L("Move to New Window")) {
+            if i == current { dropCurrent(autoplay: false); return }
+            items.remove(at: i)
+            if i < current { current -= 1 }
+            list.set(items, current: current)
+            list.isHidden = items.count < 2 || inPiP
+            host.needsLayout = true
+            updateMenuKeys()
+        }
+        onTearOff?(u, st, p)
+    }
+
+    private func dropCurrent(autoplay: Bool? = nil) {
         let i = current
         if let p = view.webPage { WebCache.windowClosed(p) }
         items.remove(at: i)
@@ -628,7 +720,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         list.isHidden = items.count < 2 || inPiP
         host.needsLayout = true
         updateMenuKeys()
-        play(n)
+        play(n, autoplay: autoplay)
     }
 
     private func updateMenuKeys() { MainMenu.setPlaylistMode(items.count > 1, visible: !list.isHidden) }
@@ -657,6 +749,23 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 /// What happens when a video is opened (Settings › General): play at once, and start where it was left last time. Both on by
 /// default (how FFWD always behaved). A playlist moving on to its next video still plays; Resume off still remembers places,
 /// so switching it back on finds them.
+/// What opening a video does while another is open (Settings › General; key `whenOpeningAnother`).
+enum OpenAnother: Int, CaseIterable {
+    case newWindow = 0, replace = 1, playlist = 2, together = 3
+    static var choice: OpenAnother {
+        get { OpenAnother(rawValue: UserDefaults.standard.integer(forKey: "whenOpeningAnother")) ?? .newWindow }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "whenOpeningAnother") }
+    }
+    var title: String {
+        switch self {
+        case .newWindow: L("Open in a new window and pause the other")
+        case .replace: L("Replace the open video")
+        case .playlist: L("Add to the playlist")
+        case .together: L("Open side by side, all playing")
+        }
+    }
+}
+
 enum OpenPrefs {
     static let autoplayKey = "autoplayOnOpen", resumeKey = "resumeOnOpen", subtitlesKey = "subtitlesOnOpen"
     /// Turn on subtitles when a video has any (its own text tracks or a file beside it), in the user's language if one matches.
@@ -1635,6 +1744,11 @@ final class PlayerView: NSView {
         RecorderWindowController.edit(url, audioIndex: audioNames.count > 1 ? audioChoice : nil, export: export)
     }
     @objc func exportAudio(_ s: Any?) { editAudio(export: true) }
+    /// Another video opened in its own window (Settings › General, the default): this one pauses; one still opening opens paused.
+    func pauseForAnother() {
+        if backend == nil, !tornDown { startPaused = true; return }
+        if playingOrResuming { togglePlay() }
+    }
 
     /// Sound-only files: the file's cover where the picture would be, and until it is read (or when there is none) a large
     /// dim waveform, so the window isn't just black.

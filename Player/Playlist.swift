@@ -88,6 +88,8 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private var loading: Task<Void, Never>?
     private(set) var current = 0
     var onPick: ((Int) -> Void)?
+    /// A row dragged out of the window and let go there (row, screen point).
+    var onTearOff: ((Int, NSPoint) -> Void)? { didSet { table.onTearOff = onTearOff } }
 
     static let width: CGFloat = 300
 
@@ -192,11 +194,43 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
 /// Rows play on a single click, also in a window that isn't frontmost, and the table never takes the
 /// keyboard (the arrows belong to the player).
-final class PlaylistTable: NSTableView {
+final class PlaylistTable: NSTableView {   // NSTableView is already an NSDraggingSource
     var onClick: ((Int) -> Void)?
+    /// A row dragged out of the window (owner, 2026-12-17): it becomes a player of its own where it is let go.
+    var onTearOff: ((Int, NSPoint) -> Void)?
+    static let rowType = NSPasteboard.PasteboardType("com.amplifyinteractions.ffwd.playlist-row")
+    private var dragged = -1
     override var acceptsFirstResponder: Bool { false }
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
-    override func mouseDown(with e: NSEvent) { onClick?(row(at: convert(e.locationInWindow, from: nil))) }
+    /// A press that moves more than 4 pt is a drag of the row; one that doesn't plays it when let go.
+    override func mouseDown(with e: NSEvent) {
+        let r = row(at: convert(e.locationInWindow, from: nil))
+        guard r >= 0, onTearOff != nil, let w = window else { onClick?(r); return }
+        let start = e.locationInWindow
+        while let n = w.nextEvent(matching: [.leftMouseUp, .leftMouseDragged]) {
+            if n.type == .leftMouseUp { onClick?(r); return }
+            if hypot(n.locationInWindow.x - start.x, n.locationInWindow.y - start.y) > 4 { beginRowDrag(r, e); return }
+        }
+    }
+    private func beginRowDrag(_ r: Int, _ e: NSEvent) {
+        // a type only FFWD knows: no other app or window takes the drop, so it ends wherever it is let go
+        let item = NSPasteboardItem(); item.setString(String(r), forType: Self.rowType)
+        let d = NSDraggingItem(pasteboardWriter: item)
+        let rect = rect(ofRow: r)
+        let img = NSImage(size: rect.size)
+        if let v = rowView(atRow: r, makeIfNecessary: false), let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+            v.cacheDisplay(in: v.bounds, to: rep); img.addRepresentation(rep)
+        }
+        d.setDraggingFrame(rect, contents: img)
+        dragged = r
+        beginDraggingSession(with: [d], event: e, source: self).animatesToStartingPositionsOnCancelOrFail = false
+    }
+    override func draggingSession(_ s: NSDraggingSession, sourceOperationMaskFor c: NSDraggingContext) -> NSDragOperation { c == .outsideApplication ? [] : .move }
+    override func draggingSession(_ s: NSDraggingSession, endedAt p: NSPoint, operation: NSDragOperation) {
+        let r = dragged; dragged = -1
+        guard r >= 0, operation == [], let w = window, !w.frame.contains(p) else { return }
+        onTearOff?(r, p)
+    }
 }
 
 /// One row: the file name (middle-truncated, so episode numbers at the end stay visible) and its length.

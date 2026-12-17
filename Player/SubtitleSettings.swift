@@ -78,7 +78,9 @@ final class SubtitlesPane: NSViewController {
         prefer.addItems(withTitles: [L("Subtitle files beside the video"), L("The video's own subtitles")])
         let hint = NSTextField(wrappingLabelWithString: L("A video's own subtitles are its text tracks; files beside it are .srt, .vtt or .ass files next to it or in a Subs folder. ⇧C goes to the next subtitles, in this order."))
         hint.font = .systemFont(ofSize: 11); hint.textColor = .secondaryLabelColor
-        hint.widthAnchor.constraint(equalToConstant: 520).isActive = true; hint.preferredMaxLayoutWidth = 520
+        hint.widthAnchor.constraint(equalToConstant: 432).isActive = true; hint.preferredMaxLayoutWidth = 432
+        // right under the menu it explains, in the control column (owner, 2026-12-17: a hint sits under its own option)
+        let preferHint = NSStackView(views: [hint]); preferHint.edgeInsets = NSEdgeInsets(top: 0, left: 88, bottom: 0, right: 0)
 
         size.addItems(withTitles: SubtitleSize.steps.map { "\(Int($0 * 100))%" })
         systemText.setButtonType(.switch); systemText.title = L("System colour")
@@ -129,12 +131,13 @@ final class SubtitlesPane: NSViewController {
         for l in [lower, higher] { l.font = .systemFont(ofSize: 11); l.textColor = .secondaryLabelColor }
         let controls = NSStackView(views: [sizeRow, lookLine, row(L("Position:"), [lower, position, higher])])
         controls.orientation = .vertical; controls.alignment = .leading; controls.spacing = 12
-        var views: [NSView] = [heading(L("When a video opens")), onCheck, row(L("Prefer:"), [prefer]), hint,
+        let preferRow = row(L("Prefer:"), [prefer])
+        var views: [NSView] = [heading(L("When a video opens")), onCheck, preferRow, preferHint,
                                heading(L("Look")), controls, previewBox]
         if OpenSubtitles.enabled { views += onlineSection(heading) }
         let stack = NSStackView(views: views)
         stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 12
-        stack.setCustomSpacing(28, after: hint)
+        stack.setCustomSpacing(4, after: preferRow); stack.setCustomSpacing(28, after: preferHint)
         for i in [0, 4] { stack.setCustomSpacing(8, after: stack.arrangedSubviews[i]) }        // headings sit close to their section
         stack.setCustomSpacing(20, after: controls)
         if OpenSubtitles.enabled { stack.setCustomSpacing(28, after: previewBox); stack.setCustomSpacing(8, after: stack.arrangedSubviews[7]) }

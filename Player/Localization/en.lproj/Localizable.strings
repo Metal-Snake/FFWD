@@ -34,18 +34,24 @@
 "Add the Current Video" = "Add the Current Video";
 "Add the extension to %@" = "Add the extension to %@";
 "Add to Firefox" = "Add to Firefox";
+"Add to Playlist" = "Add to Playlist";
+"Add to the playlist" = "Add to the playlist";
 "Add-ons" = "Add-ons";
+"Added %d videos to the playlist" = "Added %d videos to the playlist";
+"Added to the playlist" = "Added to the playlist";
 "Added." = "Added.";
 "Added. %d downloads left today." = "Added. %d downloads left today.";
 "Afrikaans" = "Afrikaans";
 "AirPlay" = "AirPlay";
 "AirPlay…" = "AirPlay…";
+"Already in the playlist" = "Already in the playlist";
 "Always Start at the Last Position" = "Always Start at the Last Position";
 "Always Start from the Beginning" = "Always Start from the Beginning";
 "Always do this" = "Always do this";
 "An Ogg page came out too large." = "An Ogg page came out too large.";
 "Any language" = "Any language";
 "Appearance" = "Appearance";
+"Applies while a video is open. With Side by side, several files chosen at once each open in a window of their own, tiled across the screen." = "Applies while a video is open. With Side by side, several files chosen at once each open in a window of their own, tiled across the screen.";
 "Applying the volume change…" = "Applying the volume change…";
 "Arabic" = "Arabic";
 "As macOS shows it (Default)" = "As macOS shows it (Default)";
@@ -147,7 +153,7 @@
 "Default Aspect Ratio" = "Default Aspect Ratio";
 "Default Microphone" = "Default Microphone";
 "Default Subtitle Size" = "Default Subtitle Size";
-"Default: macOS shows HDR video with your screen's extra brightness. Vivid: FFWD maps HDR itself for brighter mid-tones and fuller colour, and shows standard video with deeper shadows and richer colour. On standard video Vivid is the same as Gamma −8 with Saturation +3, which the sliders show while Vivid is chosen. Moving one there makes a preset that starts from those figures and leaves Vivid as it is." = "Default: macOS shows HDR video with your screen's extra brightness. Vivid: FFWD maps HDR itself for brighter mid-tones and fuller colour, and shows standard video with deeper shadows and richer colour. On standard video Vivid is the same as Gamma −8 with Saturation +3, which the sliders show while Vivid is chosen. Moving one there makes a preset that starts from those figures and leaves Vivid as it is.";
+"Default: macOS shows HDR video with your screen's extra brightness. Vivid: FFWD maps HDR itself for brighter mid-tones and fuller colour, and gives standard video deeper shadows and richer colour." = "Default: macOS shows HDR video with your screen's extra brightness. Vivid: FFWD maps HDR itself for brighter mid-tones and fuller colour, and gives standard video deeper shadows and richer colour.";
 "Delete" = "Delete";
 "Delete Clip" = "Delete Clip";
 "Discard this recording and record again" = "Discard this recording and record again";
@@ -295,7 +301,8 @@
 "More Options" = "More Options";
 "Most space for saved web videos" = "Most space for saved web videos";
 "Move Back into the Player" = "Move Back into the Player";
-"Move a slider and the playing video changes with it. Moving one in Default or Vivid makes a new preset. View › Picture lists them, and Next Picture Mode steps through Default, Vivid and each preset. Web videos, AirPlay and a few files macOS plays itself (rotated ones, ones with built-in captions) stay unadjusted, and so do screenshots." = "Move a slider and the playing video changes with it. Moving one in Default or Vivid makes a new preset. View › Picture lists them, and Next Picture Mode steps through Default, Vivid and each preset. Web videos, AirPlay and a few files macOS plays itself (rotated ones, ones with built-in captions) stay unadjusted, and so do screenshots.";
+"Move a slider and the playing video changes with it. In Default or Vivid that makes a new preset; one made in Vivid starts from Vivid's own figures (Gamma −8 and Saturation +3 on standard video), and Vivid stays as it is. View › Picture lists the presets, and Next Picture Mode steps through them. Web videos, AirPlay, rotated files, files with built-in captions and screenshots stay unadjusted." = "Move a slider and the playing video changes with it. In Default or Vivid that makes a new preset; one made in Vivid starts from Vivid's own figures (Gamma −8 and Saturation +3 on standard video), and Vivid stays as it is. View › Picture lists the presets, and Next Picture Mode steps through them. Web videos, AirPlay, rotated files, files with built-in captions and screenshots stay unadjusted.";
+"Move to New Window" = "Move to New Window";
 "Move to a Separate Window" = "Move to a Separate Window";
 "Mute" = "Mute";
 "Muted" = "Muted";
@@ -338,7 +345,8 @@
 "Nothing was saved" = "Nothing was saved";
 "Off" = "Off";
 "Off: FFWD opens a blank player to drop a video on, or click it to choose one. On: the Open dialog comes up as well." = "Off: FFWD opens a blank player to drop a video on, or click it to choose one. On: the Open dialog comes up as well.";
-"Off: a video opens paused on its first picture, or starts from the beginning. A playlist still plays on to its next video, and FFWD keeps remembering where you stopped." = "Off: a video opens paused on its first picture, or starts from the beginning. A playlist still plays on to its next video, and FFWD keeps remembering where you stopped.";
+"Off: a video opens paused on its first picture. A playlist still plays on to its next video." = "Off: a video opens paused on its first picture. A playlist still plays on to its next video.";
+"Off: a video starts from the beginning. FFWD still remembers where you stopped." = "Off: a video starts from the beginning. FFWD still remembers where you stopped.";
 "Ogg can hold one or two channels here; this recording has %d." = "Ogg can hold one or two channels here; this recording has %d.";
 "Onboarding" = "Onboarding";
 "Online subtitles" = "Online subtitles";
@@ -359,7 +367,9 @@
 "Open dialog at launch: On" = "Open dialog at launch: On";
 "Open in FFWD" = "Open in FFWD";
 "Open in FFWD for Firefox: sends the playing video here, pauses it there, and FFWD carries on from the same moment." = "Open in FFWD for Firefox: sends the playing video here, pauses it there, and FFWD carries on from the same moment.";
+"Open in a new window and pause the other" = "Open in a new window and pause the other";
 "Open or drop several files or a folder and they play in one window. L shows the list; Q and W go to the previous and next video. I shows details about the video, and ⇧I keeps them up." = "Open or drop several files or a folder and they play in one window. L shows the list; Q and W go to the previous and next video. I shows details about the video, and ⇧I keeps them up.";
+"Open side by side, all playing" = "Open side by side, all playing";
 "Open the common video and audio files Flick opened (%d kinds) in FFWD? macOS asks you to confirm each kind. Other kinds can be set in Settings › General." = "Open the common video and audio files Flick opened (%d kinds) in FFWD? macOS asks you to confirm each kind. Other kinds can be set in Settings › General.";
 "Open with FFWD" = "Open with FFWD";
 "Open-Source Licenses" = "Open-Source Licenses";
@@ -367,6 +377,7 @@
 "OpenSubtitles sent something FFWD can't read." = "OpenSubtitles sent something FFWD can't read.";
 "OpenSubtitles turned the download down. Try again later." = "OpenSubtitles turned the download down. Try again later.";
 "OpenSubtitles: %@" = "OpenSubtitles: %@";
+"Opening another video:" = "Opening another video:";
 "Opening…" = "Opening…";
 "Opening… a file on another drive can take a while" = "Opening… a file on another drive can take a while";
 "Open…" = "Open…";
@@ -450,6 +461,7 @@
 "Rename" = "Rename";
 "Rename Preset" = "Rename Preset";
 "Rename…" = "Rename…";
+"Replace the open video" = "Replace the open video";
 "Reset Audio Delay" = "Reset Audio Delay";
 "Reset Sliders" = "Reset Sliders";
 "Reset Speed" = "Reset Speed";
@@ -680,6 +692,7 @@
 "Welcome to FFWD" = "Welcome to FFWD";
 "When FFWD opens" = "When FFWD opens";
 "When a video opens" = "When a video opens";
+"When a video that isn't in a playlist ends, the next one in its folder plays." = "When a video that isn't in a playlist ends, the next one in its folder plays.";
 "While the window is open" = "While the window is open";
 "Whole Picture" = "Whole Picture";
 "Whole picture" = "Whole picture";

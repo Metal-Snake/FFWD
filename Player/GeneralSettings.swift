@@ -139,7 +139,7 @@ final class GeneralPane: NSObject {
     private let status = NSTextField(labelWithString: "")
     private var buttons: [(group: DefaultApps.Group, label: NSTextField, button: NSButton)] = []
     private var checks: [NSButton] = []                      // one per row: which kinds the two top buttons act on
-    private let makeAll = NSButton(), restoreAll = NSButton(), autoCheck = NSButton(), openPanel = NSButton(), autoplayCheck = NSButton(), resumeCheck = NSButton(), nextCheck = NSButton()
+    private let makeAll = NSButton(), restoreAll = NSButton(), autoCheck = NSButton(), openPanel = NSButton(), autoplayCheck = NSButton(), resumeCheck = NSButton(), nextCheck = NSButton(), anotherPopup = NSPopUpButton()
     private let checkAll = NSButton(), uncheckAll = NSButton()
     private static let uncheckedKey = "defaultAppsUnchecked"  // first extension of each unchecked row; every row starts checked
     private var checkedTypes: [UTType] { zip(buttons, checks).filter { $1.state == .on }.flatMap { $0.0.group.types } }
@@ -209,28 +209,44 @@ final class GeneralPane: NSObject {
         openPanel.setButtonType(.switch); openPanel.title = L("Open dialog at launch")
         openPanel.state = Launch.opensPanel ? .on : .off
         openPanel.target = self; openPanel.action = #selector(openPanelChanged)
-        let openHint = NSTextField(wrappingLabelWithString: L("Off: FFWD opens a blank player to drop a video on, or click it to choose one. On: the Open dialog comes up as well."))
-        openHint.font = .systemFont(ofSize: 11); openHint.textColor = .secondaryLabelColor
-        openHint.widthAnchor.constraint(equalToConstant: 520).isActive = true
+        // Each hint sits right under the one option it explains (owner, 2026-12-17); a checkbox's hint lines up with the checkbox's title.
+        func note(_ t: String, under check: Bool = true) -> NSView {
+            let h = NSTextField(wrappingLabelWithString: t); h.font = .systemFont(ofSize: 11); h.textColor = .secondaryLabelColor
+            let w: CGFloat = check ? 498 : 520
+            h.preferredMaxLayoutWidth = w; h.widthAnchor.constraint(equalToConstant: w).isActive = true
+            guard check else { return h }
+            let box = NSStackView(views: [h]); box.edgeInsets = NSEdgeInsets(top: 0, left: 22, bottom: 0, right: 0); return box
+        }
+        let openHint = note(L("Off: FFWD opens a blank player to drop a video on, or click it to choose one. On: the Open dialog comes up as well."))
 
         let videoHeading = NSTextField(labelWithString: L("When a video opens"))
         videoHeading.font = .systemFont(ofSize: 15, weight: .semibold)
         autoplayCheck.setButtonType(.switch); autoplayCheck.title = L("Play videos when they open")
         autoplayCheck.target = self; autoplayCheck.action = #selector(videoPrefsChanged)
+        let playHint = note(L("Off: a video opens paused on its first picture. A playlist still plays on to its next video."))
         resumeCheck.setButtonType(.switch); resumeCheck.title = L("Resume where you left off")
         resumeCheck.target = self; resumeCheck.action = #selector(videoPrefsChanged)
+        let resumeHint = note(L("Off: a video starts from the beginning. FFWD still remembers where you stopped."))
         nextCheck.setButtonType(.switch); nextCheck.title = L("Autoplay next video in folder")
         nextCheck.target = self; nextCheck.action = #selector(videoPrefsChanged)
-        let videoHint = NSTextField(wrappingLabelWithString: L("Off: a video opens paused on its first picture, or starts from the beginning. A playlist still plays on to its next video, and FFWD keeps remembering where you stopped."))
-        videoHint.font = .systemFont(ofSize: 11); videoHint.textColor = .secondaryLabelColor
-        videoHint.widthAnchor.constraint(equalToConstant: 520).isActive = true
+        let nextHint = note(L("When a video that isn't in a playlist ends, the next one in its folder plays."))
+        anotherPopup.addItems(withTitles: OpenAnother.allCases.map(\.title))
+        anotherPopup.target = self; anotherPopup.action = #selector(videoPrefsChanged)
+        let anotherLabel = NSTextField(labelWithString: L("Opening another video:"))
+        let anotherRow = NSStackView(views: [anotherLabel, anotherPopup]); anotherRow.spacing = 8
+        let anotherHint = note(L("Applies while a video is open. With Side by side, several files chosen at once each open in a window of their own, tiled across the screen."), under: false)
+        do {   // under the menu, not the label
+            let inset = ceil(anotherLabel.fittingSize.width) + 8, h = anotherHint as! NSTextField
+            h.constraints.filter { $0.firstAttribute == .width }.forEach { $0.constant = 520 - inset }; h.preferredMaxLayoutWidth = 520 - inset
+        }
+        let anotherNote = NSStackView(views: [anotherHint]); anotherNote.edgeInsets = NSEdgeInsets(top: 0, left: ceil(anotherLabel.fittingSize.width) + 8, bottom: 0, right: 0)
         syncVideoPrefs()
-
 
         let webHeading = NSTextField(labelWithString: L("Web videos"))
         webHeading.font = .systemFont(ofSize: 15, weight: .semibold)
         webCheck.setButtonType(.switch); webCheck.title = L("Download web videos for smooth speeds above 2×")
         webCheck.target = self; webCheck.action = #selector(webChanged)
+        let webHint = note(L("YouTube and other web videos (through yt-dlp) stream at up to 2× while FFWD saves a copy in the background, then switch to the copy at the same moment. A saved video opens at once next time. Nothing is saved with under 3 GB free."))
         keepPopup.addItems(withTitles: WebCache.keepChoices.map(WebCache.keepName)); keepPopup.target = self; keepPopup.action = #selector(webChanged)
         limitPopup.target = self; limitPopup.action = #selector(webChanged)      // its items: syncWeb (the presets, a size of the user's own, Other…)
         let keepRow = NSStackView(views: [NSTextField(labelWithString: L("Keep downloads:")), keepPopup, NSTextField(labelWithString: L("Up to:")), limitPopup])
@@ -239,24 +255,31 @@ final class GeneralPane: NSObject {
         let finder = NSButton(title: L("Show in Finder"), target: self, action: #selector(showCache))
         let clear = NSButton(title: L("Clear All"), target: self, action: #selector(clearCache))
         let cacheRow = NSStackView(views: [cacheUse, videosButton, finder, clear]); cacheRow.spacing = 8; cacheRow.setCustomSpacing(16, after: cacheUse)
-        let webHint = NSTextField(wrappingLabelWithString: L("YouTube and other web videos (through yt-dlp) stream at up to 2× while FFWD saves a copy in the background, then switch to the copy at the same moment. A saved video opens at once next time. Nothing is saved with under 3 GB free."))
-        webHint.font = .systemFont(ofSize: 11); webHint.textColor = .secondaryLabelColor
-        webHint.widthAnchor.constraint(equalToConstant: 520).isActive = true; webHint.preferredMaxLayoutWidth = 520
         syncWeb()
         webObserver = NotificationCenter.default.addObserver(forName: WebCache.changed, object: nil, queue: .main) { [weak self] _ in self?.syncWeb() }
 
-        let stack = NSStackView(views: [openHeading, openPanel, openHint, videoHeading, autoplayCheck, resumeCheck, nextCheck, videoHint, webHeading, webCheck, keepRow, cacheRow, webHint, heading, hint, top, rows, status, upHeading, autoCheck, upHint])
+        // the file-type list and its status line as one block, so an empty status line leaves no gap before Updates
+        status.isHidden = true
+        let typeList = NSStackView(views: [rows, status]); typeList.orientation = .vertical; typeList.alignment = .leading; typeList.spacing = 8
+        let upNote = note(upHint.stringValue)
+
+        let stack = NSStackView(views: [openHeading, openPanel, openHint, videoHeading, autoplayCheck, playHint, resumeCheck, resumeHint, nextCheck, nextHint, anotherRow, anotherNote,
+                                        webHeading, webCheck, webHint, keepRow, cacheRow, heading, hint, top, typeList, upHeading, autoCheck, upNote])
         stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 8
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 24, right: 20)
-        stack.setCustomSpacing(12, after: hint); stack.setCustomSpacing(12, after: top)       // a heading sits close to its section,
-        for v in [status, videoHint, openHint, webHint] { stack.setCustomSpacing(28, after: v) }          // and sections stand apart
-        for t in [hint, videoHint, openHint, upHint] { t.preferredMaxLayoutWidth = 520 }
+        // a hint sits 2 pt under its option and 12 pt above the next one; a heading 8 pt above its section; sections 28 pt apart
+        for v in [openPanel, autoplayCheck, resumeCheck, nextCheck, webCheck, autoCheck] { stack.setCustomSpacing(2, after: v) }
+        stack.setCustomSpacing(4, after: anotherRow)
+        for v in [playHint, resumeHint, nextHint, webHint] { stack.setCustomSpacing(12, after: v) }
+        stack.setCustomSpacing(12, after: hint); stack.setCustomSpacing(12, after: top)
+        for v in [openHint, anotherNote, cacheRow, typeList] { stack.setCustomSpacing(28, after: v) }
+        hint.preferredMaxLayoutWidth = 520
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor), stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             stack.topAnchor.constraint(equalTo: view.topAnchor), stack.bottomAnchor.constraint(lessThanOrEqualTo: view.bottomAnchor),
-            hint.widthAnchor.constraint(equalToConstant: 520), upHint.widthAnchor.constraint(equalToConstant: 520), view.widthAnchor.constraint(equalToConstant: 560),
+            hint.widthAnchor.constraint(equalToConstant: 520), view.widthAnchor.constraint(equalToConstant: 560),
         ])
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.refresh() }
     }
@@ -294,19 +317,19 @@ final class GeneralPane: NSObject {
         guard !busy, !types.isEmpty else { return }
         runID += 1
         let mine = runID
-        busy = true; refresh(); status.stringValue = make ? L("Changing… macOS may ask you to confirm each change.") : L("Restoring… macOS may ask you to confirm each change.")
+        busy = true; refresh(); status.isHidden = false; status.stringValue = make ? L("Changing… macOS may ask you to confirm each change.") : L("Restoring… macOS may ask you to confirm each change.")
         Task { @MainActor in
             let failed = make ? await DefaultApps.makeFFWDDefault(types) : await DefaultApps.restore(types)
             guard mine == runID else { refresh(); return }             // given up on below, and another change started since
             busy = false; refresh()
-            status.stringValue = failed == 0 ? (make ? L("Done. FFWD now opens these.") : L("Done. The earlier apps are back."))
+            status.isHidden = false; status.stringValue = failed == 0 ? (make ? L("Done. FFWD now opens these.") : L("Done. The earlier apps are back."))
                                              : (failed == 1 ? L("1 type could not be changed (macOS declined, or no other app can open it).") : String(format: L("%d types could not be changed (macOS declined, or no other app can open it)."), failed))
         }
         // macOS may be waiting on a confirmation window, or may never answer: the buttons must not stay dead
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
             guard let self, self.busy, mine == self.runID else { return }
             self.busy = false; self.refresh()
-            self.status.stringValue = L("macOS hasn't answered yet. Look for a confirmation window, or try again.")
+            self.status.isHidden = false; self.status.stringValue = L("macOS hasn't answered yet. Look for a confirmation window, or try again.")
         }
     }
 
@@ -330,7 +353,7 @@ final class GeneralPane: NSObject {
         run(g.types, make: !DefaultApps.status(g).allFFWD)
     }
     @objc private func openPanelChanged() { Launch.opensPanel = openPanel.state == .on }
-    private func syncVideoPrefs() { autoplayCheck.state = OpenPrefs.autoplay ? .on : .off; resumeCheck.state = OpenPrefs.resume ? .on : .off; nextCheck.state = OpenPrefs.nextInFolder ? .on : .off }
+    private func syncVideoPrefs() { autoplayCheck.state = OpenPrefs.autoplay ? .on : .off; resumeCheck.state = OpenPrefs.resume ? .on : .off; nextCheck.state = OpenPrefs.nextInFolder ? .on : .off; anotherPopup.selectItem(at: OpenAnother.choice.rawValue) }
     private var webObserver: NSObjectProtocol?
     private let webCheck = NSButton(), keepPopup = NSPopUpButton(), limitPopup = NSPopUpButton(), videosButton = NSPopUpButton(), cacheUse = NSTextField(labelWithString: "")
     private func syncWeb() {
@@ -390,7 +413,7 @@ final class GeneralPane: NSObject {
     }
     @objc private func clearCache() { WebCache.clear() }
     /// Every open player shows the change on its HUD (`PlayerView.hdrModeChanged`).
-    @objc private func videoPrefsChanged() { OpenPrefs.autoplay = autoplayCheck.state == .on; OpenPrefs.resume = resumeCheck.state == .on; OpenPrefs.nextInFolder = nextCheck.state == .on }
+    @objc private func videoPrefsChanged() { OpenPrefs.autoplay = autoplayCheck.state == .on; OpenPrefs.resume = resumeCheck.state == .on; OpenPrefs.nextInFolder = nextCheck.state == .on; OpenAnother.choice = OpenAnother(rawValue: anotherPopup.indexOfSelectedItem) ?? .newWindow }
     func setVideoPrefsForTest(autoplay: Bool, resume: Bool) { autoplayCheck.state = autoplay ? .on : .off; resumeCheck.state = resume ? .on : .off; videoPrefsChanged() }
     @objc private func autoChanged() { let on = autoCheck.state == .on; MainActor.assumeIsolated { Updater.automatic = on } }
     @objc private func makeAllDefault() { run(checkedTypes, make: true) }
